@@ -19,6 +19,9 @@ import type {
   SubscriberDocumentsResponse,
   SubscriberSearchOptions,
   SubscriberSearchPage,
+  Lead,
+  LeadSearchOptions,
+  LeadSearchPage,
   Subscription,
   SubscriptionsResponse,
 } from './model.js';
@@ -241,6 +244,50 @@ export class OneBillReadClient {
     }
 
     return all;
+  }
+
+  /** Read one lead in full, by account number. */
+  async getLead(accountNumber: string): Promise<Lead> {
+    return this.#http.request<Lead>(
+      'GET',
+      `/rest/SubscriberService/v1/leads/${assertPathSegment(accountNumber, 'account number')}`,
+    );
+  }
+
+  /** One page of leads. The rows arrive under `subscriber`, as on the subscriber search. */
+  async searchLeads(opts: LeadSearchOptions = {}): Promise<LeadSearchPage> {
+    return this.#http.request<LeadSearchPage>('GET', '/rest/SubscriberService/v1/leads', {
+      query: {
+        searchBy: opts.searchBy,
+        searchString: opts.searchString,
+        orderBy: opts.orderBy,
+        ascending: opts.ascending,
+        startCount: opts.startCount,
+        resultCount: opts.resultCount,
+        countRequired: true,
+      },
+    });
+  }
+
+  /**
+   * Every lead, following pagination to the end. The lead search reports no `totalCount`, so the walk
+   * ends on a short page (see `listAllSubscribers` on the termination rule).
+   *
+   * **Whether the lead search filters by status is not measured.** The subscriber and order searches
+   * both filter silently by default; this one takes no `status` parameter in the published spec, and
+   * one unfiltered walk returned every lead a sample of quotes pointed at. Treat the result as
+   * "the leads the endpoint returns", not as proof that an account absent from it is not a lead.
+   */
+  async listAllLeads(
+    opts: { pageSize?: number; maxPages?: number; search?: LeadSearchOptions } = {},
+  ): Promise<Lead[]> {
+    return this.#pageThrough(
+      opts,
+      (startCount, resultCount) => this.searchLeads({ ...opts.search, startCount, resultCount }),
+      (res) => res.subscriber ?? [],
+      'listAllLeads',
+      '',
+    );
   }
 
   /** Page through one status. `undefined` uses the endpoint's own default (active only). */

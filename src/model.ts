@@ -222,6 +222,46 @@ export interface SubscriberSearchPage {
   [k: string]: any;
 }
 
+/**
+ * A lead (prospect) as the lead search returns it. Leads live under `SubscriberService` and share the
+ * account-number space with subscribers (`CLI00000`), so an account number alone does not say which it is:
+ * a quote can belong to either. Verified live 2026-12-12: the search rows carry these keys, under the
+ * array key `subscriber` (not `lead`), with `resultSize` but no `totalCount`.
+ */
+export interface Lead {
+  accountNumber: string;
+  accountName?: string;
+  companyName?: string;
+  accountStatus?: string;
+  accountType?: string;
+  /** The lead's email address. Named `emailId` on the wire. */
+  emailId?: string;
+  phoneNumber?: string;
+  externalId?: string;
+  createdDate?: string;
+  sellerName?: string;
+  [k: string]: any;
+}
+
+/** One page of a lead search. Note the array key is `subscriber`, as on the subscriber search. */
+export interface LeadSearchPage {
+  subscriber?: Lead[];
+  /** The number of rows in THIS page. The lead search reports no `totalCount`. */
+  resultSize?: number;
+  status?: string;
+  [k: string]: any;
+}
+
+/** Options accepted by the lead search endpoint. */
+export interface LeadSearchOptions {
+  searchBy?: string;
+  searchString?: string;
+  orderBy?: string;
+  ascending?: boolean;
+  startCount?: number;
+  resultCount?: number;
+}
+
 /** Options accepted by the subscriber search endpoint. */
 export interface SubscriberSearchOptions {
   /**
