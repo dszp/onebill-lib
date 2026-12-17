@@ -854,14 +854,15 @@ export interface DraftOrderElement {
   shipAddId?: string;
   /** Price overrides. A price below the charge's floor is refused. */
   overrideCharge?: { chargeId: string; chargeType: string; amount: number }[];
-  [k: string]: unknown;
 }
 
-/** A draft order for `validateOrder`. */
+/**
+ * A draft order for `validateOrder`. Closed on purpose: `validateOrder` sends only these fields, so
+ * an order-level flag such as `orderState` or `billThisOrder` can never reach the endpoint through it.
+ */
 export interface DraftOrder {
   accountNumber: string;
   orderElement: DraftOrderElement[];
-  [k: string]: unknown;
 }
 
 /** OneBill's pricing of a draft order: totals as decimal strings, with per-line detail in `element`. */

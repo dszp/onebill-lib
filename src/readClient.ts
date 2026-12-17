@@ -1,6 +1,7 @@
 import { OneBillApiError, OneBillHttp, type OneBillHttpConfig } from './http.js';
 import type {
   DraftOrder,
+  DraftOrderElement,
   Invoice,
   InvoiceDetail,
   InvoiceDocumentResponse,
@@ -136,7 +137,8 @@ export function assertPathSegment(value: string, what: string): string {
 /**
  * Read-only access to OneBill.
  *
- * Every method here is a GET. There is deliberately no `create`, `update`, `delete`, or generic
+ * Every method here is a GET but one: `validateOrder`, a POST to an endpoint that prices an order
+ * and saves nothing, with its body rebuilt from a closed set of fields. There is deliberately no `create`, `update`, `delete`, or generic
  * `call()` escape hatch, and the transport underneath is private and unexported — so holding one of
  * these is proof you cannot write. Keep it that way: adding a single mutating method destroys that
  * guarantee for every consumer at once. Writes live in `OneBillWriteClient`.
@@ -526,12 +528,13 @@ export class OneBillReadClient {
    * answer about the order, not a failure of the call: a price below a charge's floor gives code
    * `10ORD3113`. Transport and authentication failures still throw {@link OneBillApiError}.
    *
-   * Asking for a quote (`orderState: '1034'`) gives the same answer as asking for an order, so this
-   * cannot tell you whether a create would honour that state.
+   * The body is rebuilt from {@link DraftOrder}'s fields alone; anything else on the object, such as
+   * `orderState` or `billThisOrder`, is dropped rather than sent. That keeps this the one POST on a
+   * read-only client from carrying an order-creation flag, whatever OneBill does with one.
    */
   async validateOrder(draft: DraftOrder): Promise<OrderValidationResult> {
     try {
-      const validation = await this.#http.request<OrderValidation>('POST', '/rest/OrderService/v1/order/validate', { body: draft });
+      const validation = await this.#http.request<OrderValidation>('POST', '/rest/OrderService/v1/order/validate', { body: validateBody(draft) });
       return { ok: true, validation };
     } catch (e) {
       const problems = e instanceof OneBillApiError ? validationProblems(e.body) : [];
@@ -885,4 +888,19 @@ function validationProblems(body: unknown): OrderValidationProblem[] {
     message: String(x?.message ?? ''),
     values: Array.isArray(x?.value) ? x.value.map(String) : [],
   }));
+}
+
+const ELEMENT_FIELDS = ['type', 'referenceId', 'actionType', 'quantity', 'fulfilledDate', 'term', 'termMode', 'shipAddId'] as const;
+
+/** The validate body, from known fields only. Everything else on the caller's object is dropped. */
+function validateBody(draft: DraftOrder): DraftOrder {
+  return {
+    accountNumber: draft.accountNumber,
+    orderElement: (draft.orderElement ?? []).map((e) => {
+      const out: Record<string, unknown> = {};
+      for (const k of ELEMENT_FIELDS) if (e[k] !== undefined) out[k] = e[k];
+      if (e.overrideCharge) out.overrideCharge = e.overrideCharge.map((c) => ({ chargeId: c.chargeId, chargeType: c.chargeType, amount: c.amount }));
+      return out as unknown as DraftOrderElement;
+    }),
+  };
 }

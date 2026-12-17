@@ -643,6 +643,15 @@ describe('validateOrder', () => {
       { code: '10ORD3113', values: ['Onetime', 'Desk Phone', 'Phones', '149'], message: 'The Onetime charge amount for Desk Phone of Phones cannot be less than floor - 149.' }] });
   });
 
+  it('sends only the known fields, so no order flag can ride along', async () => {
+    const mock = mockFetch({ responses: [{ body: { status: 'OK' } }] });
+    const sneaky = { ...draft, orderState: '1005', billThisOrder: true,
+      orderElement: [{ ...draft.orderElement[0], overrideCharge: [{ chargeId: '7', chargeType: 'ONE_TIME', amount: 1, extra: 'x' }], activate: true }] };
+    await client(mock).validateOrder(sneaky as any);
+    expect(mock.apiCalls[0]!.body).toEqual({ accountNumber: 'CLI00000', orderElement: [{ type: '2', referenceId: '500', actionType: 'New', quantity: '1',
+      overrideCharge: [{ chargeId: '7', chargeType: 'ONE_TIME', amount: 1 }] }] });
+  });
+
   it('still throws a transport failure', async () => {
     const mock = mockFetch({ responses: [{ status: 502, rawBody: '<html>Bad gateway</html>' }] });
     await expect(client(mock).validateOrder(draft)).rejects.toBeInstanceOf(OneBillApiError);
