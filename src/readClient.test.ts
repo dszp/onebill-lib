@@ -624,3 +624,27 @@ describe('searchSubscribers status guard', () => {
     expect(new URL(mock.apiCalls[0]!.url).searchParams.get('status')).toBe('Closed');
   });
 });
+
+describe('validateOrder', () => {
+  const draft = { accountNumber: 'CLI00000', orderElement: [{ type: '2', referenceId: '500', actionType: 'New', quantity: '1' }] };
+
+  it('POSTs the draft to the validate endpoint and returns the pricing', async () => {
+    const pricing = { chargeDetail: { subtotal: '179.00', taxAmount: '12.53', netAmount: '191.53' }, element: [], status: 'OK' };
+    const mock = mockFetch({ responses: [{ body: pricing }] });
+    await expect(client(mock).validateOrder(draft)).resolves.toEqual({ ok: true, validation: pricing });
+    expect(mock.apiCalls[0]).toMatchObject({ method: 'POST', url: `${B}/rest/OrderService/v1/order/validate`, body: draft });
+  });
+
+  it('returns a refusal as problems, not a throw', async () => {
+    const refusal = { status: 'Bad Request', errorCode: '11ORDWS0009', errorMessage: 'Validate order failed', validationResponse: { successful: false, validationErrorInfo: [
+      { code: '10ORD3113', value: ['Onetime', 'Desk Phone', 'Phones', '149'], message: 'The Onetime charge amount for Desk Phone of Phones cannot be less than floor - 149.' }] } };
+    const mock = mockFetch({ responses: [{ body: refusal }] });
+    await expect(client(mock).validateOrder(draft)).resolves.toEqual({ ok: false, problems: [
+      { code: '10ORD3113', values: ['Onetime', 'Desk Phone', 'Phones', '149'], message: 'The Onetime charge amount for Desk Phone of Phones cannot be less than floor - 149.' }] });
+  });
+
+  it('still throws a transport failure', async () => {
+    const mock = mockFetch({ responses: [{ status: 502, rawBody: '<html>Bad gateway</html>' }] });
+    await expect(client(mock).validateOrder(draft)).rejects.toBeInstanceOf(OneBillApiError);
+  });
+});

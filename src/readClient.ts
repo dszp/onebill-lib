@@ -1,5 +1,6 @@
 import { OneBillApiError, OneBillHttp, type OneBillHttpConfig } from './http.js';
 import type {
+  DraftOrder,
   Invoice,
   InvoiceDetail,
   InvoiceDocumentResponse,
@@ -9,11 +10,15 @@ import type {
   Order,
   OrderSearchOptions,
   OrderSearchPage,
+  OrderValidation,
+  OrderValidationProblem,
+  OrderValidationResult,
   Product,
   ProductSummary,
   ProductsResponse,
   QuoteDocument,
   QuoteDocumentResponse,
+  Rec,
   Subscriber,
   SubscriberDocument,
   SubscriberDocumentsResponse,
@@ -511,6 +516,30 @@ export class OneBillReadClient {
     return all;
   }
 
+  /**
+   * Price a draft order without placing it: OneBill runs its business rules and returns charges,
+   * discounts and tax per line and in total. **A POST that commits nothing**, which is why it lives on
+   * the read client: the vendor documents it as saving nothing, and a live run confirmed it (the
+   * tenant's order and quote count was the same before and after, 2026-12-17).
+   *
+   * A refusal comes back as `{ ok: false, problems }` rather than a thrown error, because it is an
+   * answer about the order, not a failure of the call: a price below a charge's floor gives code
+   * `10ORD3113`. Transport and authentication failures still throw {@link OneBillApiError}.
+   *
+   * Asking for a quote (`orderState: '1034'`) gives the same answer as asking for an order, so this
+   * cannot tell you whether a create would honour that state.
+   */
+  async validateOrder(draft: DraftOrder): Promise<OrderValidationResult> {
+    try {
+      const validation = await this.#http.request<OrderValidation>('POST', '/rest/OrderService/v1/order/validate', { body: draft });
+      return { ok: true, validation };
+    } catch (e) {
+      const problems = e instanceof OneBillApiError ? validationProblems(e.body) : [];
+      if (problems.length > 0) return { ok: false, problems };
+      throw e;
+    }
+  }
+
   /** One order in full, by order number. A quote is an order, so this reads quotes too. */
   async getOrder(orderNumber: string): Promise<Order> {
     return this.#http.request<Order>(
@@ -845,4 +874,15 @@ function isMissingQuoteDocument(err: unknown): boolean {
     }
   }
   return false;
+}
+
+/** The refusals in an in-band validation error body, or `[]` when it carries none. */
+function validationProblems(body: unknown): OrderValidationProblem[] {
+  const info = (body as { validationResponse?: { validationErrorInfo?: unknown } } | null)?.validationResponse?.validationErrorInfo;
+  if (!Array.isArray(info)) return [];
+  return info.map((x: Rec) => ({
+    code: String(x?.code ?? ''),
+    message: String(x?.message ?? ''),
+    values: Array.isArray(x?.value) ? x.value.map(String) : [],
+  }));
 }
