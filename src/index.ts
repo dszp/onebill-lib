@@ -83,6 +83,11 @@ export {
   taxJurisdictionsOf,
 } from './model.js';
 export type {
+  DraftOrder,
+  DraftOrderElement,
+  OrderValidation,
+  OrderValidationProblem,
+  OrderValidationResult,
   Invoice,
   InvoiceDetail,
   InvoiceDocumentResponse,
@@ -105,6 +110,9 @@ export type {
   SubscriberDocumentsResponse,
   SubscriberSearchOptions,
   SubscriberSearchPage,
+  Lead,
+  LeadSearchOptions,
+  LeadSearchPage,
   Subscription,
   SubscriptionCharge,
   SubscriptionOffer,
@@ -131,6 +139,22 @@ export {
   type NewPricePlan,
   type PricePlanOverrides,
 } from './pricePlan.js';
+
+// Which plans can be sold today, and each charge's floor and ceiling. Pure.
+export {
+  chargeLimitsOf,
+  isPlanSellable,
+  priceWithinLimits,
+  sellablePlans,
+  type ChargeLimits,
+  type SellablePlan,
+} from './sellable.js';
+
+// The people on an account, reduced to name, email and title; and the contact a quote names. Pure.
+export { contactsOf, quoteContactId, type AccountContact } from './contacts.js';
+
+// Whether an account has a payment method on file, and nothing more about it. Pure.
+export { paymentMethodStatus, type PaymentMethodKind, type PaymentMethodStatus } from './payment.js';
 
 // The link codec.
 export {

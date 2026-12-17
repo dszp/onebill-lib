@@ -81,6 +81,12 @@ export interface Subscriber {
    * blunter flag.
    */
   isSkipTax?: boolean;
+  /**
+   * Stored payment methods, on the single-record read only. Card and bank numbers arrive masked; the
+   * cardholder, expiry, bank name and billing address do not. Do not pass this on: use
+   * `paymentMethodStatus`, which reduces it to a yes/no and a kind.
+   */
+  payInfo?: Rec[];
   [k: string]: any;
 }
 
@@ -220,6 +226,46 @@ export interface SubscriberSearchPage {
   totalCount?: number;
   status?: string;
   [k: string]: any;
+}
+
+/**
+ * A lead (prospect) as the lead search returns it. Leads live under `SubscriberService` and share the
+ * account-number space with subscribers (`CLI00000`), so an account number alone does not say which it is:
+ * a quote can belong to either. Verified live 2026-12-12: the search rows carry these keys, under the
+ * array key `subscriber` (not `lead`), with `resultSize` but no `totalCount`.
+ */
+export interface Lead {
+  accountNumber: string;
+  accountName?: string;
+  companyName?: string;
+  accountStatus?: string;
+  accountType?: string;
+  /** The lead's email address. Named `emailId` on the wire. */
+  emailId?: string;
+  phoneNumber?: string;
+  externalId?: string;
+  createdDate?: string;
+  sellerName?: string;
+  [k: string]: any;
+}
+
+/** One page of a lead search. Note the array key is `subscriber`, as on the subscriber search. */
+export interface LeadSearchPage {
+  subscriber?: Lead[];
+  /** The number of rows in THIS page. The lead search reports no `totalCount`. */
+  resultSize?: number;
+  status?: string;
+  [k: string]: any;
+}
+
+/** Options accepted by the lead search endpoint. */
+export interface LeadSearchOptions {
+  searchBy?: string;
+  searchString?: string;
+  orderBy?: string;
+  ascending?: boolean;
+  startCount?: number;
+  resultCount?: number;
 }
 
 /** Options accepted by the subscriber search endpoint. */
@@ -364,6 +410,14 @@ export interface Order {
   quoteVersion?: number | string;
   /** Present on quotes. */
   isQuoteExpired?: boolean;
+  /**
+   * Present on quotes: whether SelfCare may show this quote. Only one of two switches: SelfCare also needs
+   * its role's Quotes permission. It defaults on (48 of 52 quotes on a live tenant, 2026-12-17), so turning
+   * on the role permission publishes nearly every existing quote at once.
+   */
+  selfcareVisibility?: boolean;
+  /** Present on the single-record read. `accContactId` names the contact the order is for. */
+  customerDetail?: Rec;
   /** The order's line items, each carrying its own charge and tax detail. */
   orderElement?: Rec[];
   sellerName?: string;
@@ -778,3 +832,63 @@ export interface ProductSummary { id?: string; code?: string; name?: string; cat
 export interface PricePlanInfo { id?: string; code?: string; name?: string; pricePlanType?: string; priceplanStatus?: string; [k: string]: any }
 export interface Product extends ProductSummary { pricePlanInfos?: PricePlanInfo[] }
 export interface ProductsResponse { product?: ProductSummary[]; resultSize?: number; status?: string; [k: string]: any }
+
+// ---------------------------------------------------------------------------------------------
+// Order validation
+// ---------------------------------------------------------------------------------------------
+
+/** One line of a draft order for `validateOrder`. Field names and string-typed numbers are the wire's. */
+export interface DraftOrderElement {
+  /** `'2'` for a price plan, as observed on every plan line. */
+  type: string;
+  /** The price plan's id (`PricePlanInfo.id`), not its code. */
+  referenceId: string;
+  /** `'New'` for a new subscription. */
+  actionType: string;
+  quantity: string;
+  /** ISO timestamp with offset, as the UI sends. */
+  fulfilledDate?: string;
+  term?: number;
+  termMode?: string;
+  /** An address id from the account's `address[]`. */
+  shipAddId?: string;
+  /** Price overrides. A price below the charge's floor is refused. */
+  overrideCharge?: { chargeId: string; chargeType: string; amount: number }[];
+}
+
+/**
+ * A draft order for `validateOrder`. Closed on purpose: `validateOrder` sends only these fields, so
+ * an order-level flag such as `orderState` or `billThisOrder` can never reach the endpoint through it.
+ */
+export interface DraftOrder {
+  accountNumber: string;
+  orderElement: DraftOrderElement[];
+}
+
+/** OneBill's pricing of a draft order: totals as decimal strings, with per-line detail in `element`. */
+export interface OrderValidation {
+  chargeDetail?: {
+    grossAmount?: string;
+    discountAmount?: string;
+    subtotal?: string;
+    taxAmount?: string;
+    netAmount?: string;
+    [k: string]: unknown;
+  };
+  element?: Rec[];
+  [k: string]: any;
+}
+
+/** One reason OneBill refused a draft order. */
+export interface OrderValidationProblem {
+  /** e.g. `10ORD3113` for a price below the floor. */
+  code: string;
+  message: string;
+  /** The values substituted into the message, e.g. the item and the floor. */
+  values: string[];
+}
+
+/** `validateOrder`'s answer. */
+export type OrderValidationResult =
+  | { ok: true; validation: OrderValidation }
+  | { ok: false; problems: OrderValidationProblem[] };

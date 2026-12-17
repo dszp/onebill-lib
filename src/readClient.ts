@@ -1,5 +1,7 @@
 import { OneBillApiError, OneBillHttp, type OneBillHttpConfig } from './http.js';
 import type {
+  DraftOrder,
+  DraftOrderElement,
   Invoice,
   InvoiceDetail,
   InvoiceDocumentResponse,
@@ -9,16 +11,23 @@ import type {
   Order,
   OrderSearchOptions,
   OrderSearchPage,
+  OrderValidation,
+  OrderValidationProblem,
+  OrderValidationResult,
   Product,
   ProductSummary,
   ProductsResponse,
   QuoteDocument,
   QuoteDocumentResponse,
+  Rec,
   Subscriber,
   SubscriberDocument,
   SubscriberDocumentsResponse,
   SubscriberSearchOptions,
   SubscriberSearchPage,
+  Lead,
+  LeadSearchOptions,
+  LeadSearchPage,
   Subscription,
   SubscriptionsResponse,
 } from './model.js';
@@ -128,7 +137,8 @@ export function assertPathSegment(value: string, what: string): string {
 /**
  * Read-only access to OneBill.
  *
- * Every method here is a GET. There is deliberately no `create`, `update`, `delete`, or generic
+ * Every method here is a GET but one: `validateOrder`, a POST to an endpoint that prices an order
+ * and saves nothing, with its body rebuilt from a closed set of fields. There is deliberately no `create`, `update`, `delete`, or generic
  * `call()` escape hatch, and the transport underneath is private and unexported — so holding one of
  * these is proof you cannot write. Keep it that way: adding a single mutating method destroys that
  * guarantee for every consumer at once. Writes live in `OneBillWriteClient`.
@@ -241,6 +251,50 @@ export class OneBillReadClient {
     }
 
     return all;
+  }
+
+  /** Read one lead in full, by account number. */
+  async getLead(accountNumber: string): Promise<Lead> {
+    return this.#http.request<Lead>(
+      'GET',
+      `/rest/SubscriberService/v1/leads/${assertPathSegment(accountNumber, 'account number')}`,
+    );
+  }
+
+  /** One page of leads. The rows arrive under `subscriber`, as on the subscriber search. */
+  async searchLeads(opts: LeadSearchOptions = {}): Promise<LeadSearchPage> {
+    return this.#http.request<LeadSearchPage>('GET', '/rest/SubscriberService/v1/leads', {
+      query: {
+        searchBy: opts.searchBy,
+        searchString: opts.searchString,
+        orderBy: opts.orderBy,
+        ascending: opts.ascending,
+        startCount: opts.startCount,
+        resultCount: opts.resultCount,
+        countRequired: true,
+      },
+    });
+  }
+
+  /**
+   * Every lead, following pagination to the end. The lead search reports no `totalCount`, so the walk
+   * ends on a short page (see `listAllSubscribers` on the termination rule).
+   *
+   * **Whether the lead search filters by status is not measured.** The subscriber and order searches
+   * both filter silently by default; this one takes no `status` parameter in the published spec, and
+   * one unfiltered walk returned every lead a sample of quotes pointed at. Treat the result as
+   * "the leads the endpoint returns", not as proof that an account absent from it is not a lead.
+   */
+  async listAllLeads(
+    opts: { pageSize?: number; maxPages?: number; search?: LeadSearchOptions } = {},
+  ): Promise<Lead[]> {
+    return this.#pageThrough(
+      opts,
+      (startCount, resultCount) => this.searchLeads({ ...opts.search, startCount, resultCount }),
+      (res) => res.subscriber ?? [],
+      'listAllLeads',
+      '',
+    );
   }
 
   /** Page through one status. `undefined` uses the endpoint's own default (active only). */
@@ -462,6 +516,31 @@ export class OneBillReadClient {
     }
 
     return all;
+  }
+
+  /**
+   * Price a draft order without placing it: OneBill runs its business rules and returns charges,
+   * discounts and tax per line and in total. **A POST that commits nothing**, which is why it lives on
+   * the read client: the vendor documents it as saving nothing, and a live run confirmed it (the
+   * tenant's order and quote count was the same before and after, 2026-12-17).
+   *
+   * A refusal comes back as `{ ok: false, problems }` rather than a thrown error, because it is an
+   * answer about the order, not a failure of the call: a price below a charge's floor gives code
+   * `10ORD3113`. Transport and authentication failures still throw {@link OneBillApiError}.
+   *
+   * The body is rebuilt from {@link DraftOrder}'s fields alone; anything else on the object, such as
+   * `orderState` or `billThisOrder`, is dropped rather than sent. That keeps this the one POST on a
+   * read-only client from carrying an order-creation flag, whatever OneBill does with one.
+   */
+  async validateOrder(draft: DraftOrder): Promise<OrderValidationResult> {
+    try {
+      const validation = await this.#http.request<OrderValidation>('POST', '/rest/OrderService/v1/order/validate', { body: validateBody(draft) });
+      return { ok: true, validation };
+    } catch (e) {
+      const problems = e instanceof OneBillApiError ? validationProblems(e.body) : [];
+      if (problems.length > 0) return { ok: false, problems };
+      throw e;
+    }
   }
 
   /** One order in full, by order number. A quote is an order, so this reads quotes too. */
@@ -798,4 +877,30 @@ function isMissingQuoteDocument(err: unknown): boolean {
     }
   }
   return false;
+}
+
+/** The refusals in an in-band validation error body, or `[]` when it carries none. */
+function validationProblems(body: unknown): OrderValidationProblem[] {
+  const info = (body as { validationResponse?: { validationErrorInfo?: unknown } } | null)?.validationResponse?.validationErrorInfo;
+  if (!Array.isArray(info)) return [];
+  return info.map((x: Rec) => ({
+    code: String(x?.code ?? ''),
+    message: String(x?.message ?? ''),
+    values: Array.isArray(x?.value) ? x.value.map(String) : [],
+  }));
+}
+
+const ELEMENT_FIELDS = ['type', 'referenceId', 'actionType', 'quantity', 'fulfilledDate', 'term', 'termMode', 'shipAddId'] as const;
+
+/** The validate body, from known fields only. Everything else on the caller's object is dropped. */
+function validateBody(draft: DraftOrder): DraftOrder {
+  return {
+    accountNumber: draft.accountNumber,
+    orderElement: (draft.orderElement ?? []).map((e) => {
+      const out: Record<string, unknown> = {};
+      for (const k of ELEMENT_FIELDS) if (e[k] !== undefined) out[k] = e[k];
+      if (e.overrideCharge) out.overrideCharge = e.overrideCharge.map((c) => ({ chargeId: c.chargeId, chargeType: c.chargeType, amount: c.amount }));
+      return out as unknown as DraftOrderElement;
+    }),
+  };
 }
