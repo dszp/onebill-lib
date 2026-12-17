@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-17
+
 ### Added
 
 - **`OneBillReadClient.validateOrder(draft)`** prices a draft order without placing it: charges,
@@ -20,7 +22,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the contact a quote names (`customerDetail.accContactId`).
 - **`paymentMethodStatus`**: whether a subscriber has a payment method on file, and the kind of its
   default, with no other payment detail. An expired card counts as on file.
+- **Leads:** `getLead`, `searchLeads` and `listAllLeads`. The lead search returns rows under
+  `subscriber` with no `totalCount`, so the walk ends on a short page.
 - `Order.selfcareVisibility`, `Order.customerDetail` and `Subscriber.payInfo` are now typed.
+
+### Changed
+
+- Development dependencies: TypeScript 7 and Vitest 5. The published JavaScript and type
+  declarations are unchanged by the compiler move.
 
 ## [0.7.0] — 2026-11-05
 

@@ -8,7 +8,7 @@ rules themselves live in [CONTRIBUTING.md](CONTRIBUTING.md); this is the reasoni
 ```
 src/
   http.ts         OneBillHttp — OAuth, request signing, error normalization. NOT exported.
-  readClient.ts   OneBillReadClient — GET-only surface over the private transport.
+  readClient.ts   OneBillReadClient — GETs, plus validateOrder's save-nothing POST with a closed body.
   writeClient.ts  OneBillWriteClient — the only place a mutation can originate.
   model.ts        Loose wire types, plus small pure accessors over them.
   link.ts         The link codec. Pure, no I/O, no client dependency.
@@ -18,6 +18,9 @@ src/
   recurring.ts    Recurring-subscription reconciliation against a caller-supplied rulebook. Pure.
   catalog.ts      buildCatalogIndex — plan name -> plan and product code. Pure.
   pricePlan.ts    pricePlanFromTemplate — a new plan body from an existing plan. Pure.
+  sellable.ts     Which plans can be sold today; each charge's price, floor and ceiling. Pure.
+  contacts.ts     An account's contacts as name/email/title; the contact a quote names. Pure.
+  payment.ts      paymentMethodStatus — payInfo reduced to a yes/no and a kind. Pure.
   invoice.ts      Invoice detail: flatten, reconcile, compare calls, per-tax totals. Pure.
   gather.ts       The one orchestrator: reads what usage.ts needs. The only I/O outside the clients.
   index.ts        The barrel. Explicit named exports only.
@@ -62,6 +65,17 @@ Together those mean that holding a read client is *proof* you cannot write — a
 construction rather than by discipline. Exporting the transport, merging the two client classes, or
 adding one generic method to the read client would each silently convert that back into a
 convention, for every consumer at once.
+
+`validateOrder` is the one POST on the read client. It stays there because pricing a draft is
+something a read-only screen needs, and it is safe there for two reasons: the endpoint saves nothing
+(verified live: the tenant's order and quote count did not move), and the client rebuilds the body
+from a closed list of fields, so an order-level flag such as `orderState` or `billThisOrder` cannot
+reach the endpoint through it whatever the caller passes. Any future POST here needs both.
+
+`payment.ts` follows the same idea for data rather than capability. The subscriber read carries
+every stored payment method with the holder's name, expiry and bank name in the clear;
+`paymentMethodStatus` is the only function that reads `payInfo`, and it returns two fields. Its test
+names each value that must never come out, so a regression says what leaked.
 
 `readClient.test.ts` asserts the surface at the type level with `expectTypeOf`, checked by
 `pnpm typecheck` rather than at runtime.

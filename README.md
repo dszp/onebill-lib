@@ -32,6 +32,9 @@ const sub = await client.getSubscriber('CLI00000');
 const page = await client.searchSubscribers({ searchBy: 'accountName', searchString: 'Acme' });
 const all = await client.listAllSubscribers();
 const subs = await client.getSubscriptions('CLI00000');
+
+const lead = await client.getLead('CLI00001');                 // a prospect: same account shape, no billing
+const leads = await client.listAllLeads();
 ```
 
 `listAllSubscribers()` returns **active accounts only** by default — a safety default, so a bulk job
@@ -48,8 +51,12 @@ invoices, and products return only `resultSize`, the size of the page you just g
 published spec is wrong about which. The intuitive "stop when `totalCount` is missing or satisfied"
 rule silently returns one page as the entire result set on half of them.
 
-Holding an `OneBillReadClient` is proof you cannot write — it has only GET methods, and the transport
-underneath it is private and unexported.
+Holding an `OneBillReadClient` is proof you cannot write. Every method is a GET except
+`validateOrder`, a POST that prices a draft and saves nothing, and which sends only a closed set of
+fields; the transport underneath is private and unexported.
+
+Leads come back under the same `subscriber` key as subscribers, with no `totalCount`, so
+`listAllLeads()` ends on a short page. Whether the lead search filters by status is not measured.
 
 ### Catalogue
 
@@ -69,6 +76,23 @@ code. `listProducts` names every product but not its plans; `getProduct(code)` r
 whitespace and dash variants are ignored — so a rule can key on a plan or product code and still
 match a line by the only thing it says about itself. A plan with an empty code — a retail plan
 supplied by a reseller's upstream — is kept under its name with `planCode: ''`.
+
+### What can be sold, and for how much
+
+```ts
+import { sellablePlans, chargeLimitsOf, priceWithinLimits } from '@dszp/onebill-lib';
+
+for (const { product, plan } of sellablePlans(detailed, Date.now())) {
+  const [charge] = chargeLimitsOf(plan);       // { chargeId, amount, cost?, floor?, ceiling? }
+  priceWithinLimits(charge!, 160);             // false below the floor or above the ceiling
+}
+```
+
+**A plan's status does not say whether it can be sold.** A plan past its `availableTo` date still
+reads `priceplanStatus: "ACTIVE"`, and so does one whose `availableFrom` is still ahead.
+`isPlanSellable` checks the status and both dates, and a product outside its own window hides its
+plans. OneBill stores `0` for "no floor" and "no ceiling", so `chargeLimitsOf` omits a limit rather
+than reporting `0`, and `removeFloorAndCeiling: true` drops both.
 
 ## Orders and quotes
 
@@ -99,6 +123,24 @@ active accounts. `listAllOrders()` keeps the server's behaviour by default and g
 Filtering is also narrower than it looks: only `searchBy: 'state'` with a numeric `searchString` has
 any effect. `orderType`, `orderStatus`, `status`, `orderState`, `isQuote` and friends are all
 accepted and then silently ignored, returning the unfiltered set.
+
+### Pricing a draft without placing it
+
+```ts
+const result = await client.validateOrder({
+  accountNumber: 'CLI00000',
+  orderElement: [{ type: '2', referenceId: plan.id!, actionType: 'New', quantity: '2',
+    overrideCharge: [{ chargeId: charge.chargeId, chargeType: 'ONE_TIME', amount: 160 }] }],
+});
+if (result.ok) result.validation.chargeDetail;   // subtotal, taxAmount, netAmount, as strings
+else result.problems;                            // [{ code: '10ORD3113', message, values }]
+```
+
+`POST /order/validate` runs OneBill's rules, tax included, and saves nothing: a live run left the
+tenant's order and quote count unchanged. `referenceId` is the price plan's **id**, not its code.
+A refusal is an answer about the order, so it returns `{ ok: false }` instead of throwing; a price
+below a charge's floor is the common one. Asking for a quote state gives the same answer as asking
+for an order, so validate cannot tell you what a create would do with it.
 
 ### Downloading the rendered PDF
 
@@ -693,6 +735,33 @@ never answered for, and the second is a real defect. On one live invoice, well o
 tax element while identically-priced calls in the same months were taxed normally. Deciding whether
 that is an exemption or a failure needs the account's exemption codes, which is why both surfaces
 ship together.
+
+## Contacts and payment methods
+
+```ts
+import { contactsOf, quoteContactId, paymentMethodStatus } from '@dszp/onebill-lib';
+
+const sub = await client.getSubscriber('CLI00000');
+const people = contactsOf(sub);                    // [{ id, name, email, title? }]
+const order = await client.getOrder('OR00000');
+const signer = people.find((p) => p.id === quoteContactId(order)) ?? people[0];
+
+paymentMethodStatus(sub);                          // { onFile: true, defaultKind: 'card' }
+```
+
+A contact record also carries phone numbers and, on some, a password hash. `contactsOf` returns
+only a name, an email address and a job title, one entry per address. The title is free text and
+often stale, so offer it as a default, not as fact.
+
+A quote names its own contact in `customerDetail.accContactId`, which is not always the account's
+own email address. On a live tenant it named a different person on 4 of 52 quotes, and a contact no
+longer on the account on 2, so keep a fallback.
+
+`payInfo` on the subscriber read carries every stored card and bank account. The numbers are masked,
+but the holder's name, the expiry, the bank's name and the billing address are not.
+`paymentMethodStatus` reduces it to `onFile` and the kind of the default method; use it rather than
+passing `payInfo` anywhere. An expired card still counts as on file, because a processor may update
+it automatically. Leads carry no `payInfo`. The API exposes no autopay switch.
 
 ## Documents
 
