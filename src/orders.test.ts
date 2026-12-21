@@ -210,6 +210,10 @@ describe('isQuoteOrder', () => {
     expect(isQuoteOrder({ orderState: '1020', orderStatus: 'QuoteVerified' })).toBe(true);
   });
 
+  it('recognises a deleted quote, which only the single-record read returns', () => {
+    expect(isQuoteOrder({ orderState: '1009', orderStatus: 'QuoteDeleted' })).toBe(true);
+  });
+
   it('recognises an EXPIRED quote, which the two endpoints number differently', () => {
     // Live: the same order is state 1034 when listed and 1007 when fetched. Matching only the
     // search-row number would classify every expired quote as a normal order after a getOrder().

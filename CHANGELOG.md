@@ -14,6 +14,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   signed quote as an ordinary order.
 - **`isQuoteOrder` returns `true` for a draft quote** (state `1035`, `Quote Draft`): saved, but not yet
   created.
+- **`isQuoteOrder` returns `true` for a deleted quote** (state `1009`, `Quote Deleted`). No search lists
+  one, but `getOrder` still returns it, so check for `1009` before treating a quote as current.
 
 ### Documentation
 

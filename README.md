@@ -174,6 +174,7 @@ The two endpoints describe the *same order* differently, in both the text and th
 | Quote Draft (saved, not created) | `state: 1035`, `"Quote Draft"` | `orderState: "1035"`, `"QuoteDraft"` |
 | Quote Sent (to the subscriber) | `state: 1002`, `"Quote Sent"` | `orderState: "1002"`, `"QuoteSent"` |
 | Quote Verified (signed) | `state: 1020`, `"Quote Verified"` | `orderState: "1020"`, `"QuoteVerified"` |
+| Quote Deleted (discarded) | not listed by any search | `orderState: "1009"`, `"QuoteDeleted"` |
 | Quote Expired | `state: 1034`, `"Quote Expired"` | `orderState: **"1007"**`, `"QuoteExpired"` |
 
 The status string loses its space, the state field changes name, its type changes from number to
