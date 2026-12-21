@@ -195,8 +195,14 @@ describe('isQuoteOrder', () => {
     expect(isQuoteOrder({ orderState: '1034', orderStatus: 'QuoteCreated' })).toBe(true);
   });
 
-  it('accepts the 1002 alias state', () => {
-    expect(isQuoteOrder({ state: 1002 })).toBe(true);
+  it('recognises a quote sent for approval, in both shapes', () => {
+    expect(isQuoteOrder({ state: 1002, orderStatus: 'Quote Sent' })).toBe(true);
+    expect(isQuoteOrder({ orderState: '1002', orderStatus: 'QuoteSent' })).toBe(true);
+  });
+
+  it('recognises a signed quote, in both shapes', () => {
+    expect(isQuoteOrder({ state: 1020, orderStatus: 'Quote Verified' })).toBe(true);
+    expect(isQuoteOrder({ orderState: '1020', orderStatus: 'QuoteVerified' })).toBe(true);
   });
 
   it('recognises an EXPIRED quote, which the two endpoints number differently', () => {

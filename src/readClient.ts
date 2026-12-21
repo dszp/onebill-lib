@@ -86,13 +86,12 @@ export const DEFAULT_LIST_STATUSES = ['Active'] as const;
  * which is what `listAllOrders({ states: ALL_ORDER_STATE_FILTERS })` covers.
  *
  * **These are filter selectors, not an enumeration of row states.** Either `1034` or `1002` returns
- * the same complete quote set, but the rows themselves carry one of *two* states, `1034` or
- * `1002`. The `1002` rows are the oldest quotes, and they are the only ones ever observed to have
- * no retrievable document. So do not read a row's `state` as "which filter found it", and do not
- * assume every quote has a PDF.
+ * the same complete quote set, but the rows themselves carry `1034` (created), `1002` (sent for
+ * approval) or `1020` (signed), and an expired quote keeps `1034` or `1002`. So do not read a row's
+ * `state` as "which filter found it", and do not assume every quote has a PDF.
  */
 export const ORDER_STATE_FILTERS = {
-  /** Quotes: `Quote Created` and `Quote Expired`. Excluded from an unfiltered search. */
+  /** Quotes: created, sent, signed (`Quote Verified`) and expired. Excluded from an unfiltered search. */
   QUOTE: '1034',
   PENDING_BILLING: '1005',
   BILLING_ACTIVE: '1006',
@@ -576,6 +575,10 @@ export class OneBillReadClient {
    * why detecting it is not straightforward — and a plain `Error` if a 200 arrives carrying no
    * payload at all, rather than returning an empty document that would be written to disk as a
    * zero-byte `.pdf` and counted as success.
+   *
+   * **A version's PDF can change.** When a quote is signed through OneBill's own e-signature step,
+   * the signed PDF replaces the unsigned one under the same version and `docName` (verified live
+   * 2026-12-21). Keep your own copy if you need the document as it was sent.
    */
   async getQuoteDocument(
     orderNumber: string,

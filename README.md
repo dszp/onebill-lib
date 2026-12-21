@@ -171,6 +171,8 @@ The two endpoints describe the *same order* differently, in both the text and th
 | | search row | single-record read |
 |---|---|---|
 | Quote Created | `state: 1034`, `"Quote Created"` | `orderState: "1034"`, `"QuoteCreated"` |
+| Quote Sent (for approval) | `state: 1002`, `"Quote Sent"` | `orderState: "1002"`, `"QuoteSent"` |
+| Quote Verified (signed) | `state: 1020`, `"Quote Verified"` | `orderState: "1020"`, `"QuoteVerified"` |
 | Quote Expired | `state: 1034`, `"Quote Expired"` | `orderState: **"1007"**`, `"QuoteExpired"` |
 
 The status string loses its space, the state field changes name, its type changes from number to
@@ -186,6 +188,9 @@ de-spacing is not quote-specific: `Pending Billing` becomes `PendingBilling` too
 A revised quote keeps its order number and gains a document version, so `docName` reads `OR00000-3`
 for the third revision. Omitting `version` returns the **current** one; pass `version` to retrieve a
 superseded revision — which is how you keep an audit trail of what a customer was actually shown.
+
+If a quote is signed through OneBill's own e-signature step, the signed PDF replaces the unsigned one
+under the same version and `docName`. Keep your own copy if you need the document as it was sent.
 
 ```ts
 const current = await client.getQuoteDocument('OR00000');           // newest

@@ -579,13 +579,19 @@ export function orderStateOf(order: Order): number | undefined {
  * | `1034` "Quote Created" | `"1034"` "QuoteCreated" |
  * | `1034` "Quote Expired" | `"1007"` "QuoteExpired" |
  * | `1002` "Quote Expired" | `"1007"` "QuoteExpired" |
+ * | `1002` "Quote Sent" | `"1002"` "QuoteSent" |
+ * | `1020` "Quote Verified" | `"1020"` "QuoteVerified" |
+ *
+ * The last two (verified live 2026-12-21) come from OneBill's own e-signature step: `1002` once the
+ * quote is sent for approval, `1020` once it is signed. A signed quote is still a quote until it is
+ * placed as an order.
  *
  * So an expired quote is state `1034`/`1002` when listed and `1007` when fetched. Non-quote orders
  * do **not** remap — 1005, 1006, 1016 and 1030 each came back unchanged from both endpoints — and
  * `1007` was never seen on a non-quote order, which is what makes including it safe rather than a
  * source of false positives.
  */
-const QUOTE_STATES = new Set([1002, 1007, 1034]);
+const QUOTE_STATES = new Set([1002, 1007, 1020, 1034]);
 
 /**
  * Is this order a quote?

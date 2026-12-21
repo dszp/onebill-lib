@@ -7,6 +7,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`isQuoteOrder` returns `true` for a signed quote.** Signing through OneBill's own e-signature step
+  moves a quote to state `1020` (`Quote Verified`), which the function did not know, so it reported a
+  signed quote as an ordinary order.
+
+### Documentation
+
+- State `1002` is `Quote Sent`: the quote was sent for approval.
+- The signed PDF replaces the unsigned one at `getQuoteDocument`, under the same version and `docName`.
+
 ## [0.8.0] — 2026-12-17
 
 ### Added
