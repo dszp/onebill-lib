@@ -195,7 +195,12 @@ describe('isQuoteOrder', () => {
     expect(isQuoteOrder({ orderState: '1034', orderStatus: 'QuoteCreated' })).toBe(true);
   });
 
-  it('recognises a quote sent for approval, in both shapes', () => {
+  it('recognises a draft quote, in both shapes', () => {
+    expect(isQuoteOrder({ state: 1035, orderStatus: 'Quote Draft' })).toBe(true);
+    expect(isQuoteOrder({ orderState: '1035', orderStatus: 'QuoteDraft' })).toBe(true);
+  });
+
+  it('recognises a quote sent to the subscriber, in both shapes', () => {
     expect(isQuoteOrder({ state: 1002, orderStatus: 'Quote Sent' })).toBe(true);
     expect(isQuoteOrder({ orderState: '1002', orderStatus: 'QuoteSent' })).toBe(true);
   });

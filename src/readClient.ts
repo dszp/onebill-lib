@@ -86,12 +86,12 @@ export const DEFAULT_LIST_STATUSES = ['Active'] as const;
  * which is what `listAllOrders({ states: ALL_ORDER_STATE_FILTERS })` covers.
  *
  * **These are filter selectors, not an enumeration of row states.** Either `1034` or `1002` returns
- * the same complete quote set, but the rows themselves carry `1034` (created), `1002` (sent for
- * approval) or `1020` (signed), and an expired quote keeps `1034` or `1002`. So do not read a row's
+ * the same complete quote set, but the rows themselves carry `1035` (draft), `1034` (created), `1002`
+ * (sent) or `1020` (signed), and an expired quote keeps `1034` or `1002`. So do not read a row's
  * `state` as "which filter found it", and do not assume every quote has a PDF.
  */
 export const ORDER_STATE_FILTERS = {
-  /** Quotes: created, sent, signed (`Quote Verified`) and expired. Excluded from an unfiltered search. */
+  /** Quotes: draft, created, sent, signed (`Quote Verified`) and expired. Excluded from an unfiltered search. */
   QUOTE: '1034',
   PENDING_BILLING: '1005',
   BILLING_ACTIVE: '1006',
