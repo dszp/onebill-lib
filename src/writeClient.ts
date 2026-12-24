@@ -8,7 +8,7 @@ import {
 import { OneBillApiError, OneBillHttp, type OneBillHttpConfig } from './http.js';
 import { assertPathSegment } from './readClient.js';
 import { canonicalize, formatExternalId, parseExternalId, type Link } from './link.js';
-import type { PricePlanInfo, Product, Rec, Subscriber } from './model.js';
+import type { NewSubscriberDocument, PricePlanInfo, Product, Rec, Subscriber } from './model.js';
 import { normalizeName } from './names.js';
 import { findOwnIds, type NewPricePlan } from './pricePlan.js';
 
@@ -459,6 +459,50 @@ export class OneBillWriteClient {
 
   #path(accountNumber: string): string {
     return `/rest/SubscriberService/v1/subscribers/${assertPathSegment(accountNumber, 'account number')}`;
+  }
+
+  /**
+   * Attach a file to a subscriber's Documents.
+   *
+   * **There is no known way to delete a document**, through the API or OneBill's own web UI, so treat
+   * every upload as permanent. OneBill does not refuse a second copy of the same file either. Before
+   * trying again after an error, read the documents back with `getSubscriberDocuments`: a request that
+   * timed out may still have been stored.
+   *
+   * The response carries no id, so nothing is returned. Reading the documents back is the only proof
+   * the file is there. `type` is accepted here but does not come back on that read, so put what you will
+   * search by in `number` or `name`.
+   *
+   * Verified on a subscriber's account. Not yet tried on a lead's.
+   */
+  async uploadSubscriberDocument(accountNumber: string, doc: NewSubscriberDocument): Promise<void> {
+    if (doc.content.length === 0) throw new Error('The document is empty');
+    const path = `${this.#path(accountNumber)}/document`;
+    const res = await this.#http.request<Rec>('POST', path, {
+      body: {
+        documents: [
+          {
+            content: encodeBase64(doc.content),
+            contentType: doc.contentType,
+            type: doc.type,
+            name: doc.name,
+            number: doc.number ?? '',
+            fileName: doc.fileName,
+            isVisibilityInternal: doc.internal,
+          },
+        ],
+      },
+    });
+    // A refusal in a shape the transport does not know must not pass for success.
+    if (res?.status !== 'OK') {
+      throw new OneBillApiError(
+        `POST ${path} -> OneBill did not confirm the upload: ${JSON.stringify(res)?.slice(0, 300)}`,
+        200,
+        path,
+        'POST',
+        res,
+      );
+    }
   }
 
   /**
@@ -1046,4 +1090,13 @@ export class OneBillWriteClient {
     }
     return result;
   }
+}
+
+/** Bytes to base64, in chunks: spreading a whole file into one call overflows the stack. */
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
 }

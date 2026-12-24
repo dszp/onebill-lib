@@ -794,6 +794,18 @@ it drops every recent document.
 normalises to `[]`. Note the list response embeds every file's full base64 content and offers no
 metadata-only mode, so listing downloads everything — fetch per account rather than sweeping.
 
+To attach a file, use the write client:
+
+```ts
+await writer.uploadSubscriberDocument('CLI00000', {
+  content: pdfBytes, contentType: 'pdf', type: 'Contract',
+  name: 'Signed quote', number: 'OR00000-1', fileName: 'OR00000-1.pdf', internal: true,
+});
+```
+
+**An upload is permanent.** There is no known way to delete a document, and OneBill accepts the same file twice. If a call
+fails, read the documents back before you try again.
+
 ## Develop
 
 ```

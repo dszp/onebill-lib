@@ -672,3 +672,37 @@ describe('contact is stripped from the write body', () => {
     expect(put.body.externalId).toBe('NS:acme.12345.service');
   });
 });
+
+describe('uploadSubscriberDocument', () => {
+  const PDF = new TextEncoder().encode('%PDF-1.4 example');
+  const doc = { content: PDF, contentType: 'pdf', type: 'Contract', name: 'Signed quote', number: 'OR00000-1', fileName: 'OR00000-1.pdf', internal: true };
+
+  it('posts one document in the shape OneBill stores, and nothing else', async () => {
+    const mock = mockFetch({ responses: [{ body: { status: 'OK' } }] });
+    await client(mock).uploadSubscriberDocument('CLI00000', doc);
+    expect(mock.apiCalls).toHaveLength(1);
+    expect(mock.apiCalls[0]!.method).toBe('POST');
+    expect(new URL(mock.apiCalls[0]!.url).pathname).toBe('/rest/SubscriberService/v1/subscribers/CLI00000/document');
+    expect(mock.apiCalls[0]!.body).toEqual({
+      documents: [{ content: btoa('%PDF-1.4 example'), contentType: 'pdf', type: 'Contract', name: 'Signed quote', number: 'OR00000-1', fileName: 'OR00000-1.pdf', isVisibilityInternal: true }],
+    });
+  });
+
+  it('round-trips a file larger than one encoding chunk', async () => {
+    const mock = mockFetch({ responses: [{ body: { status: 'OK' } }] });
+    const big = Uint8Array.from({ length: 200_000 }, (_, i) => i % 251);
+    await client(mock).uploadSubscriberDocument('CLI00000', { ...doc, content: big });
+    const sent = Uint8Array.from(atob(mock.apiCalls[0]!.body.documents[0].content), (c) => c.charCodeAt(0));
+    expect(sent.length).toBe(big.length);
+    expect(sent.every((b, i) => b === big[i])).toBe(true);
+  });
+
+  it('refuses an empty file before calling OneBill, and passes on a refusal', async () => {
+    const none = mockFetch();
+    await expect(client(none).uploadSubscriberDocument('CLI00000', { ...doc, content: new Uint8Array() })).rejects.toThrow(/empty/);
+    expect(none.calls).toHaveLength(0);
+    const mock = mockFetch({ responses: [{ body: { status: 'Bad Request', errorCode: '10XX0000', errorMessage: 'No.' } }] });
+    await expect(client(mock).uploadSubscriberDocument('CLI00000', doc)).rejects.toBeInstanceOf(OneBillApiError);
+    expect(mock.apiCalls).toHaveLength(1);
+  });
+});

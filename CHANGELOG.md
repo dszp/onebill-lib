@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`OneBillWriteClient.uploadSubscriberDocument`** attaches a file to a subscriber's Documents. OneBill
+  offers no way to delete one, and accepts the same file twice, so read the documents back before you try
+  again after an error.
+
 ### Fixed
 
 - **`isQuoteOrder` returns `true` for a signed quote.** Signing through OneBill's own e-signature step

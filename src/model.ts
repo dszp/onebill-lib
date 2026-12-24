@@ -793,6 +793,21 @@ export interface SubscriberDocument {
   [k: string]: any;
 }
 
+/** A file to attach to a subscriber. See `OneBillWriteClient.uploadSubscriberDocument`. */
+export interface NewSubscriberDocument {
+  content: Uint8Array;
+  /** Format label, not a MIME type: `pdf`. */
+  contentType: string;
+  /** `Contract`, `Supporting Document`, `Quote`, `Invoice`, `Receipt` or `Consent`. */
+  type: string;
+  name: string;
+  /** A free-text reference, returned on later reads. */
+  number?: string;
+  fileName: string;
+  /** `true` marks the document internal. `false` shows as visibility "All" in OneBill. */
+  internal: boolean;
+}
+
 /**
  * The envelope the subscriber-documents endpoint returns.
  *

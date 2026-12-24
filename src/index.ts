@@ -94,6 +94,7 @@ export type {
   InvoicePdf,
   InvoiceSearchOptions,
   InvoiceSearchPage,
+  NewSubscriberDocument,
   Order,
   OrderSearchOptions,
   OrderSearchPage,
