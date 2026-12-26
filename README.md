@@ -797,6 +797,17 @@ metadata-only mode, so listing downloads everything — fetch per account rather
 To attach a file, use the write client:
 
 ```ts
+// Custom field names are the ones declared in your own OneBill settings.
+await writer.updateQuote('OR00000', { orderAttribute: [{ parameter: 'Project Code', value: 'P-100' }] });
+await writer.convertQuoteToOrder('OR00000'); // Pending Billing; activating is separate
+```
+
+`updateQuote` makes a new quote version. Both methods read the quote back and throw
+`OneBillQuoteVerificationError` if anything else changed. OneBill can answer with an error and still
+change an order, so read the order before trying again. Both refuse a quote with terms, discounts or
+add-ons, which have not been verified.
+
+```ts
 await writer.uploadSubscriberDocument('CLI00000', {
   content: pdfBytes, contentType: 'pdf', type: 'Contract',
   name: 'Signed quote', number: 'OR00000-1', fileName: 'OR00000-1.pdf', internal: true,

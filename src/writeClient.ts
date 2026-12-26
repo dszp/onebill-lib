@@ -8,9 +8,20 @@ import {
 import { OneBillApiError, OneBillHttp, type OneBillHttpConfig } from './http.js';
 import { assertPathSegment } from './readClient.js';
 import { canonicalize, formatExternalId, parseExternalId, type Link } from './link.js';
-import type { NewSubscriberDocument, PricePlanInfo, Product, Rec, Subscriber } from './model.js';
+import type { NewSubscriberDocument, Order, PricePlanInfo, Product, Rec, Subscriber } from './model.js';
+import { orderStateOf } from './model.js';
 import { normalizeName } from './names.js';
 import { findOwnIds, type NewPricePlan } from './pricePlan.js';
+import {
+  OneBillQuoteNotWritableError,
+  OneBillQuoteVerificationError,
+  PENDING_BILLING,
+  quoteWriteBody,
+  quoteWriteDifferences,
+  quoteWriteProblem,
+  type QuoteChanges,
+  type QuoteWriteResult,
+} from './quoteUpdate.js';
 
 /**
  * The one write this library performs, and the empirical facts that shape it.
@@ -503,6 +514,58 @@ export class OneBillWriteClient {
         res,
       );
     }
+  }
+
+  /**
+   * Change a quote's name or custom fields, then read it back and prove nothing else moved.
+   *
+   * Saving makes a **new quote version** with a new PDF, as an edit in OneBill's own form does.
+   *
+   * @throws {OneBillQuoteNotWritableError} before sending anything, for a quote not verified as safe to write.
+   * @throws {OneBillQuoteVerificationError} if the quote read back is not what was asked for.
+   */
+  async updateQuote(orderNumber: string, changes: QuoteChanges): Promise<QuoteWriteResult> {
+    if (changes.orderName === undefined && !changes.orderAttribute?.length) throw new Error('Nothing to change');
+    return this.#writeQuote(orderNumber, undefined, changes);
+  }
+
+  /**
+   * Turn a quote into an order in Pending Billing, keeping its number, lines, version and PDF. Billing does not start:
+   * the order still has to be activated.
+   *
+   * Throws as {@link updateQuote} does. Never retry on an error without reading the order first.
+   */
+  async convertQuoteToOrder(orderNumber: string): Promise<QuoteWriteResult> {
+    return this.#writeQuote(orderNumber, PENDING_BILLING, {});
+  }
+
+  async #writeQuote(orderNumber: string, target: number | undefined, changes: QuoteChanges): Promise<QuoteWriteResult> {
+    const path = `/rest/OrderService/v1/orders/${assertPathSegment(orderNumber, 'order number')}`;
+    const before = await this.#http.request<Order>('GET', path);
+    const problem = quoteWriteProblem(before);
+    if (problem) throw new OneBillQuoteNotWritableError(`Refusing to write to ${orderNumber}: ${problem}.`, orderNumber);
+    const previousState = orderStateOf(before)!;
+    const state = target ?? previousState;
+
+    let refusal: unknown;
+    try {
+      const res = await this.#http.request<Rec>('PUT', path, { body: quoteWriteBody(before, state, changes) });
+      // A refusal in a shape the transport does not know must not pass for success.
+      if (res?.status !== 'OK') {
+        throw new OneBillApiError(`PUT ${path} -> OneBill did not confirm the write: ${JSON.stringify(res)?.slice(0, 300)}`, 200, path, 'PUT', res);
+      }
+    } catch (e) {
+      refusal = e;
+    }
+    const after = await this.#http.request<Order>('GET', path);
+    const wrong = quoteWriteDifferences(before, after, state, changes);
+    if (refusal !== undefined) {
+      // OneBill can refuse and still change the order. A clean refusal is passed on; anything else says what moved.
+      if (quoteWriteDifferences(before, after, previousState).length === 0) throw refusal;
+      throw new OneBillQuoteVerificationError(`OneBill answered with an error and still changed ${orderNumber}: ${orderStateOf(after)}, ${after.orderElement?.length} lines`, before, after, { cause: refusal });
+    }
+    if (wrong.length > 0) throw new OneBillQuoteVerificationError(`${orderNumber} was written, but ${wrong.join('; ')}`, before, after);
+    return { orderNumber, previousState, state, quoteVersion: after.quoteVersion, order: after };
   }
 
   /**

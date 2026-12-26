@@ -12,6 +12,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`OneBillWriteClient.uploadSubscriberDocument`** attaches a file to a subscriber's Documents. OneBill
   offers no way to delete one, and accepts the same file twice, so read the documents back before you try
   again after an error.
+- **`OneBillWriteClient.updateQuote`** changes a quote's name or its custom fields. You name each field as
+  your own OneBill settings do; the library ships no field names. Saving makes a new quote version.
+- **`OneBillWriteClient.convertQuoteToOrder`** turns a quote into an order in Pending Billing, without
+  activating it. Both read the quote back and throw if a line, the total or a custom field is not as asked.
+  Both refuse, before sending anything, a quote that is not in state `1034` or has a line with a term, a
+  discount or add-ons: those are not verified yet.
 
 ### Fixed
 
