@@ -109,7 +109,7 @@ export function quoteWriteDifferences(before: Order, after: Order, state: number
   const out: string[] = [];
   if (orderStateOf(after) !== state) out.push(`the order is in state ${orderStateOf(after)}, not ${state}`);
   const ids = (o: Order) => lines(o).map((e) => String(e.elementId)).sort().join(',');
-  if (ids(before) !== ids(after)) out.push(`it has ${lines(after).length} lines that are not the ${lines(before).length} it had`);
+  if (ids(before) !== ids(after)) out.push(`its lines changed: it had ${lines(before).length} and now has ${lines(after).length}`);
   for (const e of lines(after)) {
     if (e.orderElementState !== undefined && Number(e.orderElementState) !== state) out.push(`line ${e.elementId} is in state ${e.orderElementState}`);
     const was = lines(before).find((b) => b.elementId === e.elementId);

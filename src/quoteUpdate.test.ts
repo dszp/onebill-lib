@@ -32,7 +32,7 @@ describe('convertQuoteToOrder', () => {
   });
 
   it.each([
-    ['a duplicated line', placed({ orderElement: [line(1), line(2), line(3)] }), /3 lines/],
+    ['a duplicated line', placed({ orderElement: [line(1), line(2), line(3)] }), /had 2 and now has 3/],
     ['a changed total', placed({ orderAmount: '40.00' }), /total went from 20.00 to 40.00/],
     ['a line left behind', placed({ orderElement: [line(1), line(2, { orderElementState: '1005' })] }), /line 9001 is in state 1034/],
     ['an order still a quote', quote(), /state 1034, not 1005/],
