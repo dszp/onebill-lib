@@ -4,10 +4,12 @@ import { orderStateOf } from './model.js';
 /**
  * Updating a quote, and turning one into an order, are the same request: `PUT /orders/{number}` with a target state.
  *
- * Verified live 2026-12-26 on a two-line quote in state 1034:
+ * Verified live 2026-12-26 on two quotes in state 1034, one with terms and discounts:
  *
  * - **Every line must carry its `elementId`.** OneBill then matches it to the existing line. Without it, the line sent is
  *   ADDED as a second one and the total doubles, still answering `OK`.
+ * - **A line with a term must send it back.** Left out, OneBill answers `OK` and resets it to the plan's default. The total
+ *   does not change, so only reading the lines back shows it. Percent, timed and flexible-cycle discounts survive unsent.
  * - The same state saves the quote and makes a new version; 1005 turns it into an order in Pending Billing, on the same
  *   version, without activating it.
  * - A body with no lines is refused, so even a change to a custom field has to list them.
@@ -70,9 +72,24 @@ const QUOTE_CREATED = 1034;
 
 const LINE_FIELDS = ['type', 'referenceId', 'actionType', 'subscriptionIdentifier', 'elementId'] as const;
 
+/** Sent for a line that has a term. Left out, OneBill answers OK and resets the term to the plan's default. */
+const TERM_FIELDS = ['term', 'termMode', 'alignToCycle', 'termAction', 'followOnTermDetails'] as const;
+
+/** What must read back unchanged on every line. Discounts are never sent; OneBill keeps them. */
+const KEPT = ['term', 'termMode', 'alignToCycle', 'termAction', 'overridenVariableDiscount', 'discountCycle', 'flexibleDiscountCycle', 'orderDiscountExpiry'] as const;
+
 const lines = (o: Order): Rec[] => o.orderElement ?? [];
 const attributes = (o: Order): Rec[] => (Array.isArray(o.orderAttribute) ? o.orderAttribute : []);
 const nonZero = (v: unknown): boolean => v !== undefined && v !== null && v !== '' && Number(v) !== 0;
+
+const recurring = (e: Rec): boolean =>
+  ((e.chargeLevelDetails ?? []) as Rec[]).some((c) => c.eventType !== 'ONE_TIME');
+/**
+ * What follows the term. OneBill has been seen to reset it on some lines whose term had been lost and was put back. Nothing
+ * renews on a one-time line, so only a recurring one is checked.
+ */
+const followOn = (e: Rec): unknown =>
+  recurring(e) ? ((e.followOnTermDetails ?? {}) as Rec).termType : undefined;
 
 /** Why this quote must not be written, or `undefined` when it may be. */
 export function quoteWriteProblem(order: Order): string | undefined {
@@ -81,8 +98,7 @@ export function quoteWriteProblem(order: Order): string | undefined {
   if (order.orderLevelDiscount === true) return 'it has an order-level discount';
   for (const e of lines(order)) {
     if (LINE_FIELDS.some((f) => e[f] === undefined || e[f] === null || e[f] === '')) return 'a line is missing a field the update needs';
-    if (nonZero(e.term)) return 'a line has a term';
-    if (nonZero(e.chargeDetail?.discountAmount) || nonZero(e.discountCycle) || e.flexibleDiscountCycle) return 'a line has a discount';
+    if (recurring(e) && !nonZero(e.term)) return 'a recurring line has no term';
     if (Array.isArray(e.addOnElements) && e.addOnElements.length > 0) return 'a line has add-ons';
   }
   return undefined;
@@ -99,6 +115,7 @@ export function quoteWriteBody(order: Order, state: number, changes: QuoteChange
     orderElement: lines(order).map((e) => ({
       quantity: String(Number(e.quantity)),
       ...Object.fromEntries(LINE_FIELDS.map((f) => [f, e[f]])),
+      ...(nonZero(e.term) ? Object.fromEntries(TERM_FIELDS.filter((f) => e[f] !== undefined).map((f) => [f, e[f]])) : {}),
     })),
     ...(merged.size > 0 ? { orderAttribute: [...merged].map(([parameter, value]) => ({ parameter, value })) } : {}),
   };
@@ -114,6 +131,8 @@ export function quoteWriteDifferences(before: Order, after: Order, state: number
     if (e.orderElementState !== undefined && Number(e.orderElementState) !== state) out.push(`line ${e.elementId} is in state ${e.orderElementState}`);
     const was = lines(before).find((b) => b.elementId === e.elementId);
     if (was && Number(was.quantity) !== Number(e.quantity)) out.push(`line ${e.elementId} changed quantity`);
+    if (was && (KEPT.some((f) => String(was[f] ?? '') !== String(e[f] ?? '')) || followOn(was) !== followOn(e)))
+      out.push(`line ${e.elementId} changed its term or discount`);
     if (was && Number(was.chargeDetail?.netAmount) !== Number(e.chargeDetail?.netAmount) && was.chargeDetail) out.push(`line ${e.elementId} changed price`);
   }
   if (before.orderAmount !== after.orderAmount) out.push(`the total went from ${before.orderAmount} to ${after.orderAmount}`);

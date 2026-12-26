@@ -804,8 +804,8 @@ await writer.convertQuoteToOrder('OR00000'); // Pending Billing; activating is s
 
 `updateQuote` makes a new quote version. Both methods read the quote back and throw
 `OneBillQuoteVerificationError` if anything else changed. OneBill can answer with an error and still
-change an order, so read the order before trying again. Both refuse a quote with terms, discounts or
-add-ons, which have not been verified.
+change an order, so read the order before trying again. Both refuse a quote with an order-level discount,
+add-ons, or a recurring line with no term, which have not been verified.
 
 ```ts
 await writer.uploadSubscriberDocument('CLI00000', {
