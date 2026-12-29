@@ -70,6 +70,13 @@ export {
   type SetExternalIdResult,
   type SetLinksResult,
 } from './writeClient.js';
+export {
+  OneBillQuoteNotWritableError,
+  OneBillQuoteVerificationError,
+  type OrderAttribute,
+  type QuoteChanges,
+  type QuoteWriteResult,
+} from './quoteUpdate.js';
 
 // Domain types, plus the pure accessors over them.
 export {
@@ -94,6 +101,7 @@ export type {
   InvoicePdf,
   InvoiceSearchOptions,
   InvoiceSearchPage,
+  NewSubscriberDocument,
   Order,
   OrderSearchOptions,
   OrderSearchPage,

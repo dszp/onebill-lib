@@ -8,14 +8,30 @@ import {
 import { OneBillApiError, OneBillHttp, type OneBillHttpConfig } from './http.js';
 import { assertPathSegment } from './readClient.js';
 import { canonicalize, formatExternalId, parseExternalId, type Link } from './link.js';
-import type { PricePlanInfo, Product, Rec, Subscriber } from './model.js';
+import type { NewSubscriberDocument, Order, PricePlanInfo, Product, Rec, Subscriber } from './model.js';
+import { orderStateOf } from './model.js';
 import { normalizeName } from './names.js';
 import { findOwnIds, type NewPricePlan } from './pricePlan.js';
+import {
+  DISCARDED,
+  discardProblem,
+  notInState,
+  OneBillQuoteNotWritableError,
+  OneBillQuoteVerificationError,
+  PENDING_BILLING,
+  quoteWriteBody,
+  quoteWriteDifferences,
+  quoteWriteProblem,
+  type QuoteChanges,
+  type QuoteWriteResult,
+} from './quoteUpdate.js';
 
 /**
- * The one write this library performs, and the empirical facts that shape it.
+ * Every write this library performs lives in this file: subscriber links, document upload, quotes, and
+ * the catalogue. Each endpoint treats fields you leave out differently, so each write has its own shape.
+ * The rules for quotes are at the top of `quoteUpdate.ts`; the ones for the catalogue are on its methods.
  *
- * All verified live against a OneBill tenant on 2026-07-31:
+ * The facts behind the SUBSCRIBER writes, all verified live against a OneBill tenant on 2026-07-31:
  *
  * 1. **A partial PUT is not safe.** Sending `{externalId}` alone to
  *    `PUT /rest/SubscriberService/v1/subscribers/{acct}` returned 200 and set the field — and also
@@ -459,6 +475,136 @@ export class OneBillWriteClient {
 
   #path(accountNumber: string): string {
     return `/rest/SubscriberService/v1/subscribers/${assertPathSegment(accountNumber, 'account number')}`;
+  }
+
+  /**
+   * Attach a file to a subscriber's Documents.
+   *
+   * **There is no known way to delete a document**, through the API or OneBill's own web UI, so treat
+   * every upload as permanent. OneBill does not refuse a second copy of the same file either. Before
+   * trying again after an error, read the documents back with `getSubscriberDocuments`: a request that
+   * timed out may still have been stored.
+   *
+   * The response carries no id, so nothing is returned. Reading the documents back is the only proof
+   * the file is there. `type` is accepted here but does not come back on that read, so put what you will
+   * search by in `number` or `name`.
+   *
+   * Verified on a subscriber's account. Not yet tried on a lead's.
+   */
+  async uploadSubscriberDocument(accountNumber: string, doc: NewSubscriberDocument): Promise<void> {
+    if (doc.content.length === 0) throw new Error('The document is empty');
+    const path = `${this.#path(accountNumber)}/document`;
+    const res = await this.#http.request<Rec>('POST', path, {
+      body: {
+        documents: [
+          {
+            content: encodeBase64(doc.content),
+            contentType: doc.contentType,
+            type: doc.type,
+            name: doc.name,
+            number: doc.number ?? '',
+            fileName: doc.fileName,
+            isVisibilityInternal: doc.internal,
+          },
+        ],
+      },
+    });
+    // A refusal in a shape the transport does not know must not pass for success.
+    if (res?.status !== 'OK') {
+      throw new OneBillApiError(
+        `POST ${path} -> OneBill did not confirm the upload: ${JSON.stringify(res)?.slice(0, 300)}`,
+        200,
+        path,
+        'POST',
+        res,
+      );
+    }
+  }
+
+  /**
+   * Change a quote's name or custom fields, then read it back and prove nothing else moved.
+   *
+   * Saving makes a **new quote version** with a new PDF, as an edit in OneBill's own form does.
+   *
+   * @throws {OneBillQuoteNotWritableError} before sending anything, for a quote not verified as safe to write.
+   * @throws {OneBillQuoteVerificationError} if the quote read back is not what was asked for.
+   */
+  async updateQuote(orderNumber: string, changes: QuoteChanges): Promise<QuoteWriteResult> {
+    if (changes.orderName === undefined && !changes.orderAttribute?.length) throw new Error('Nothing to change');
+    return this.#writeQuote(orderNumber, undefined, changes);
+  }
+
+  /**
+   * Turn a quote into an order in Pending Billing, keeping its number, lines, version and PDF. Billing does not start:
+   * the order still has to be activated.
+   *
+   * Throws as {@link updateQuote} does. Never retry on an error without reading the order first.
+   */
+  async convertQuoteToOrder(orderNumber: string): Promise<QuoteWriteResult> {
+    return this.#writeQuote(orderNumber, PENDING_BILLING, {});
+  }
+
+  /**
+   * Discard a quote, or an order in Pending Billing, as Discard in OneBill's own menu does. It leaves every search; reading
+   * it by number still works and says Quote Deleted, and its PDF stays. No cancelling order is made. **It can't be undone here.**
+   *
+   * The address is not in OneBill's guide. An active order is refused: that needs a cancellation instead.
+   *
+   * @throws {OneBillQuoteNotWritableError} before sending anything, for one not verified as safe to discard.
+   * @throws {OneBillQuoteVerificationError} if the order or a line reads back in another state.
+   */
+  async discardOrder(orderNumber: string): Promise<QuoteWriteResult> {
+    const path = `/rest/OrderService/v1/orders/${assertPathSegment(orderNumber, 'order number')}`;
+    const before = await this.#http.request<Order>('GET', path);
+    const problem = discardProblem(before);
+    if (problem) throw new OneBillQuoteNotWritableError(`Refusing to discard ${orderNumber}: ${problem}.`, orderNumber);
+    const previousState = orderStateOf(before)!;
+    let refusal: unknown;
+    try {
+      const res = await this.#http.request<Rec>('PUT', `${path}/deleteOrder`, { query: { orderState: String(previousState) } });
+      if (res?.status !== 'OK') {
+        throw new OneBillApiError(`PUT ${path}/deleteOrder -> OneBill did not confirm the discard: ${JSON.stringify(res)?.slice(0, 300)}`, 200, path, 'PUT', res);
+      }
+    } catch (e) {
+      refusal = e;
+    }
+    const after = await this.#http.request<Order>('GET', path);
+    if (refusal !== undefined) {
+      if (notInState(after, previousState).length === 0) throw refusal;
+      throw new OneBillQuoteVerificationError(`OneBill answered with an error and still changed ${orderNumber}`, before, after, { cause: refusal });
+    }
+    const wrong = notInState(after, DISCARDED);
+    if (wrong.length > 0) throw new OneBillQuoteVerificationError(`${orderNumber} was not fully discarded: ${wrong.join('; ')}`, before, after);
+    return { orderNumber, previousState, state: DISCARDED, quoteVersion: after.quoteVersion, order: after };
+  }
+
+  async #writeQuote(orderNumber: string, target: number | undefined, changes: QuoteChanges): Promise<QuoteWriteResult> {
+    const path = `/rest/OrderService/v1/orders/${assertPathSegment(orderNumber, 'order number')}`;
+    const before = await this.#http.request<Order>('GET', path);
+    const problem = quoteWriteProblem(before);
+    if (problem) throw new OneBillQuoteNotWritableError(`Refusing to write to ${orderNumber}: ${problem}.`, orderNumber);
+    const previousState = orderStateOf(before)!;
+    const state = target ?? previousState;
+
+    let refusal: unknown;
+    try {
+      const res = await this.#http.request<Rec>('PUT', path, { body: quoteWriteBody(before, state, changes) });
+      // A refusal in a shape the transport does not know must not pass for success.
+      if (res?.status !== 'OK') {
+        throw new OneBillApiError(`PUT ${path} -> OneBill did not confirm the write: ${JSON.stringify(res)?.slice(0, 300)}`, 200, path, 'PUT', res);
+      }
+    } catch (e) {
+      refusal = e;
+    }
+    const after = await this.#http.request<Order>('GET', path);
+    const wrong = quoteWriteDifferences(before, after, state, changes);
+    if (refusal !== undefined) {
+      // OneBill can refuse and still change the order. A clean refusal is passed on; anything else says what moved.
+      if (quoteWriteDifferences(before, after, previousState).length === 0) throw refusal;
+      throw new OneBillQuoteVerificationError(`OneBill answered with an error and still changed ${orderNumber}: ${orderStateOf(after)}, ${after.orderElement?.length} lines`, before, after, { cause: refusal });
+    }
+    if (wrong.length > 0) throw new OneBillQuoteVerificationError(`${orderNumber} was written, but ${wrong.join('; ')}`, before, after);
+    return { orderNumber, previousState, state, quoteVersion: after.quoteVersion, order: after };
   }
 
   /**
@@ -1046,4 +1192,13 @@ export class OneBillWriteClient {
     }
     return result;
   }
+}
+
+/** Bytes to base64, in chunks: spreading a whole file into one call overflows the stack. */
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
 }

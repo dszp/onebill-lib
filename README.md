@@ -1,8 +1,9 @@
 # @dszp/onebill-lib
 
 Portable, **Node-free** toolkit for the [OneBill](https://www.onebillsoftware.com/) billing and
-subscription API: a read-only client, and a generic codec that lets one Subscriber's `externalId`
-field carry links to several other systems at once.
+subscription API: a read-only client, a separate write client that checks its changes by reading them
+back, and a generic codec that lets one Subscriber's `externalId` field carry links to several other
+systems at once.
 
 Web APIs only, zero runtime dependencies, injectable `fetch` — the same built output runs unchanged
 in a Cloudflare Worker, in Node, and in a browser.
@@ -171,7 +172,11 @@ The two endpoints describe the *same order* differently, in both the text and th
 | | search row | single-record read |
 |---|---|---|
 | Quote Created | `state: 1034`, `"Quote Created"` | `orderState: "1034"`, `"QuoteCreated"` |
-| Quote Expired | `state: 1034`, `"Quote Expired"` | `orderState: **"1007"**`, `"QuoteExpired"` |
+| Quote Draft (saved, not created) | `state: 1035`, `"Quote Draft"` | `orderState: "1035"`, `"QuoteDraft"` |
+| Quote Sent (to the subscriber) | `state: 1002`, `"Quote Sent"` | `orderState: "1002"`, `"QuoteSent"` |
+| Quote Verified (signed) | `state: 1020`, `"Quote Verified"` | `orderState: "1020"`, `"QuoteVerified"` |
+| Quote Deleted (a discarded quote or order) | not listed by any search | `orderState: "1009"`, `"QuoteDeleted"` |
+| Quote Expired | `state: 1034`, `"Quote Expired"` | `orderState: "1007"`, `"QuoteExpired"` |
 
 The status string loses its space, the state field changes name, its type changes from number to
 string, and for an expired quote the *value* changes too. Code matching `orderStatus === 'Quote
@@ -186,6 +191,9 @@ de-spacing is not quote-specific: `Pending Billing` becomes `PendingBilling` too
 A revised quote keeps its order number and gains a document version, so `docName` reads `OR00000-3`
 for the third revision. Omitting `version` returns the **current** one; pass `version` to retrieve a
 superseded revision — which is how you keep an audit trail of what a customer was actually shown.
+
+If a quote is signed through OneBill's own e-signature step, the signed PDF replaces the unsigned one
+under the same version and `docName`. Keep your own copy if you need the document as it was sent.
 
 ```ts
 const current = await client.getQuoteDocument('OR00000');           // newest
@@ -269,7 +277,9 @@ result.collateral;  // unrelated fields that moved — expected to be empty, wor
 ```
 
 Writes are a separate class from reads, so holding an `OneBillReadClient` stays proof you cannot
-write. Three behaviours here are not caution but necessity, all verified against a live tenant:
+write. The write client covers subscriber links, quotes, the catalogue, and
+[document upload](#documents), the one write that does not read back. Three behaviours of the subscriber writes are not caution but necessity, all verified against a
+live tenant:
 
 - **It always reads first and PUTs the whole record back.** A partial PUT of `{externalId}` alone
   returns 200, sets the field, *and* wipes unrelated fields. A full read-modify-write changes only
@@ -281,6 +291,30 @@ write. Three behaviours here are not caution but necessity, all verified against
   array — the same channel OneBill's own web UI uses — and then verifies the field really is empty.
 
 `{dryRun: true}` reads and reports what would be written without sending anything.
+
+### Quotes: change, convert, discard
+
+```ts
+// Custom field names are the ones declared in your own OneBill settings.
+await writer.updateQuote('OR00000', { orderAttribute: [{ parameter: 'Project Code', value: 'P-100' }] });
+await writer.convertQuoteToOrder('OR00000'); // Pending Billing; activating is separate
+await writer.discardOrder('OR00000');        // a quote, or an order that is not activated yet
+```
+
+| Method | Accepts | Result |
+|---|---|---|
+| `updateQuote` | Quote Created (`1034`) | a new quote version, with the new name or custom fields |
+| `convertQuoteToOrder` | Quote Created (`1034`) | the same number, version and PDF, in Pending Billing (`1005`) |
+| `discardOrder` | Quote Created or Pending Billing, new lines only | Quote Deleted (`1009`). It can't be undone here |
+
+`updateQuote` and `convertQuoteToOrder` refuse a quote with an order-level discount, add-ons, or a line
+whose term is followed by another term, because those have not been verified. A refusal throws
+`OneBillQuoteNotWritableError` before anything is sent.
+
+Each method reads the order back, and throws `OneBillQuoteVerificationError` if it is not as asked.
+**OneBill can answer with an error and still change an order**, so read the order before trying again.
+The read-back covers lines, terms, discounts, provisioning details, prices, name and custom fields. It
+can't cover a line's custom invoice description, which OneBill keeps but does not return.
 
 ### Catalogue: products and price plans
 
@@ -773,8 +807,8 @@ const cert = docs.find((d) => /exempt/i.test(d.name ?? ''));
 if (cert) writeFileSync(`${cert.name}.pdf`, subscriberDocumentBytes(cert));
 ```
 
-Contracts, exemption certificates, receipts. Hand-uploaded attachments only — no generated artefact
-is stored here, not even invoices.
+Contracts, exemption certificates, receipts. Only what someone uploaded, by hand or through the API: no
+generated artefact is stored here, not even invoices.
 
 **Match on `name`, not `type`.** `type` is required by the upload form but is missing from the API
 response for every document uploaded to a live tenant since 2025-05-12, while every one uploaded
@@ -784,8 +818,32 @@ document uploaded as an externally-visible `Contract` came back untyped just as 
 it drops every recent document.
 
 `documents` is absent rather than empty when an account has none, which `getSubscriberDocuments`
-normalises to `[]`. Note the list response embeds every file's full base64 content and offers no
-metadata-only mode, so listing downloads everything — fetch per account rather than sweeping.
+normalises to `[]`. Note `getSubscriberDocuments` gets every file's full base64 content, so listing
+downloads everything — fetch per account rather than sweeping.
+
+To attach a file, use the write client:
+
+```ts
+await writer.uploadSubscriberDocument('CLI00000', {
+  content: pdfBytes, contentType: 'pdf', type: 'Contract',
+  name: 'Signed quote', number: 'OR00000-1', fileName: 'OR00000-1.pdf', internal: true,
+});
+```
+
+**An upload is permanent.** There is no known way to delete a document, and OneBill accepts the same
+file twice. If a call fails, read the documents back before you try again.
+
+## Errors
+
+OneBill reports many failures with HTTP 200 and an error in the body. The clients check for that, so a
+failed call throws instead of returning an error that looks like data.
+
+| Error | Meaning |
+|---|---|
+| `OneBillApiError` | OneBill refused the request. `status` is `200` when the error was in the body. A network failure throws `fetch`'s own error instead |
+| `OneBillNoQuoteDocumentError`, `OneBillInvoiceNotFoundError` | The document or invoice does not exist |
+| `OneBillInactiveAccountError`, `OneBillCatalogConflictError`, `OneBillQuoteNotWritableError` | The library refused the write. **Nothing was sent** |
+| `OneBillWriteVerificationError`, `OneBillCatalogVerificationError`, `OneBillQuoteVerificationError` | The record read back is not as asked. **The write may have been applied**, so read the record before trying again |
 
 ## Develop
 

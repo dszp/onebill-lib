@@ -111,14 +111,17 @@ in a browser.
 ### 8. Read and write stay two classes over one private transport
 
 `OneBillHttp` is held in a `#private` field and is **never exported from `index.ts`**. `OneBillReadClient`
-has only GET methods and no generic `call()` escape hatch, so holding one is proof you cannot write.
+has only GET methods, plus `validateOrder`: a POST that prices a draft, saves nothing, and sends a closed
+set of fields. It has no generic `call()` escape hatch, so holding one is proof you cannot write.
 
 Never export the transport, never merge the two client classes, and never add a generic request
 method to the read client. Any of those silently converts a structural guarantee back into a
 convention. The boundary is asserted at the type level in `readClient.test.ts` and checked by
 `pnpm typecheck`.
 
-New write capability extends the write client (or a sibling), never the read client.
+New write capability extends the write client (or a sibling), never the read client. Every write reads
+the record back and fails if it is not as asked, or, where the API gives no way to tell, says so in its
+doc comment. OneBill can answer `OK` and do something else, so refuse a case you have not seen work.
 
 ### 9. Treat the published OpenAPI document as a lower bound
 

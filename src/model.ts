@@ -579,13 +579,23 @@ export function orderStateOf(order: Order): number | undefined {
  * | `1034` "Quote Created" | `"1034"` "QuoteCreated" |
  * | `1034` "Quote Expired" | `"1007"` "QuoteExpired" |
  * | `1002` "Quote Expired" | `"1007"` "QuoteExpired" |
+ * | `1035` "Quote Draft" | `"1035"` "QuoteDraft" |
+ * | `1002` "Quote Sent" | `"1002"` "QuoteSent" |
+ * | `1020` "Quote Verified" | `"1020"` "QuoteVerified" |
+ * | not listed | `"1009"` "QuoteDeleted" |
+ *
+ * The last four were verified live 2026-12-21. `1035` is saved but not yet created. `1002` is sent to
+ * the subscriber, either for e-signature or as a plain notification; the API does not say which.
+ * `1020` is signed through OneBill's own e-signature step, and is still a quote until it is placed as
+ * an order. `1009` is a quote discarded in the UI: no search lists it, not even a search for `1009`,
+ * but `getOrder` still returns it and its PDFs stay retrievable.
  *
  * So an expired quote is state `1034`/`1002` when listed and `1007` when fetched. Non-quote orders
  * do **not** remap — 1005, 1006, 1016 and 1030 each came back unchanged from both endpoints — and
  * `1007` was never seen on a non-quote order, which is what makes including it safe rather than a
  * source of false positives.
  */
-const QUOTE_STATES = new Set([1002, 1007, 1034]);
+const QUOTE_STATES = new Set([1002, 1007, 1009, 1020, 1034, 1035]);
 
 /**
  * Is this order a quote?
@@ -781,6 +791,21 @@ export interface SubscriberDocument {
   uploadedOn?: string;
   uploadedBy?: string;
   [k: string]: any;
+}
+
+/** A file to attach to a subscriber. See `OneBillWriteClient.uploadSubscriberDocument`. */
+export interface NewSubscriberDocument {
+  content: Uint8Array;
+  /** Format label, not a MIME type: `pdf`. */
+  contentType: string;
+  /** `Contract`, `Supporting Document`, `Quote`, `Invoice`, `Receipt` or `Consent`. */
+  type: string;
+  name: string;
+  /** A free-text reference, returned on later reads. */
+  number?: string;
+  fileName: string;
+  /** `true` marks the document internal. `false` shows as visibility "All" in OneBill. */
+  internal: boolean;
 }
 
 /**
