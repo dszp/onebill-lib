@@ -342,8 +342,8 @@ await writer.discardOrder('OR00000');        // a quote, or an order that is not
 | `convertQuoteToOrder` | Quote Created (`1034`) | the same number, version and PDF, in Pending Billing (`1005`) |
 | `discardOrder` | Quote Created or Pending Billing, new lines only | Quote Deleted (`1009`). It can't be undone here |
 
-`updateQuote` and `convertQuoteToOrder` refuse a quote with an order-level discount, add-ons, or a line
-whose term is followed by another term, because those have not been verified. A refusal throws
+`updateQuote` and `convertQuoteToOrder` refuse a quote with an order-level discount, add-ons, a custom
+field with several values or a group, or a line whose term is followed by another term, because those have not been verified. A refusal throws
 `OneBillQuoteNotWritableError` before anything is sent.
 
 Each method reads the order back, and throws `OneBillQuoteVerificationError` if it is not as asked.

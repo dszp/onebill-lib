@@ -58,6 +58,8 @@ describe('convertQuoteToOrder', () => {
     ['whose line is followed by another term', quote({ orderElement: [line(1, { term: 24, termMode: 'M', followOnTermDetails: { term: 1, termMode: 'M', termType: 2 } })] })],
     ['with an order-level discount', quote({ orderLevelDiscount: true })],
     ['with add-ons', quote({ orderElement: [line(1, { addOnElements: [{}] })] })],
+    ['with a custom field that has two values', quote({ orderAttribute: [{ parameter: 'PO', value: '1' }, { parameter: 'PO', value: '2' }] })],
+    ['with a custom field that is a group', quote({ orderAttribute: [{ parameter: 'Site', childAttribute: [{ key: 'Floor', value: '2' }] }] as never })],
     ['with a line that has no id', quote({ orderElement: [line(1, { elementId: undefined })] })],
     ['with no lines', quote({ orderElement: [] })],
   ])('refuses a quote %s without sending anything', async (_what, before) => {
