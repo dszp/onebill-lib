@@ -15,9 +15,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`OneBillWriteClient.updateQuote`** changes a quote's name or its custom fields. You name each field as
   your own OneBill settings do; the library ships no field names. Saving makes a new quote version.
 - **`OneBillWriteClient.convertQuoteToOrder`** turns a quote into an order in Pending Billing, without
-  activating it. Both read the quote back and throw if a line, term, discount, total or custom field is not
-  as asked. Both refuse, before sending anything, a quote that is not in state `1034`, has an order-level
-  discount or add-ons, or has a recurring line with no term: those are not verified yet.
+  activating it. Both read the quote back and throw if a line, term, discount, provisioning detail, total or
+  custom field is not as asked. Both refuse, before sending anything, a quote that is not in state `1034`, has an order-level
+  discount or add-ons, or has a line whose term is followed by another term: those are not verified yet.
+- **`OneBillWriteClient.discardOrder`** discards a quote, or an order in Pending Billing, as Discard in
+  OneBill's own menu does. It refuses an active order and an order that changes or cancels something, and
+  throws unless the order and every line read back as deleted.
 
 ### Fixed
 

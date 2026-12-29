@@ -55,7 +55,7 @@ describe('convertQuoteToOrder', () => {
   it.each([
     ['already an order', placed()],
     ['signed or sent', quote({ orderState: '1020' })],
-    ['with a recurring line that has no term', quote({ orderElement: [line(1, { chargeLevelDetails: [{ eventType: 'REC' }] })] })],
+    ['whose line is followed by another term', quote({ orderElement: [line(1, { term: 24, termMode: 'M', followOnTermDetails: { term: 1, termMode: 'M', termType: 2 } })] })],
     ['with an order-level discount', quote({ orderLevelDiscount: true })],
     ['with add-ons', quote({ orderElement: [line(1, { addOnElements: [{}] })] })],
     ['with a line that has no id', quote({ orderElement: [line(1, { elementId: undefined })] })],
@@ -74,11 +74,12 @@ describe('a quote with terms and discounts', () => {
   const change = { orderName: 'Renamed' };
   const named = { orderName: 'Renamed' };
 
-  it('sends each term back, and no discount', async () => {
+  it('sends each term back, what follows it under the name OneBill reads, and no discount', async () => {
     const m = mock(hard(), OK, hard({}, {}, named));
     await client(m).updateQuote('OR00000', change);
     for (const e of m.apiCalls[1]!.body.orderElement) {
-      expect(e).toMatchObject(TERM);
+      expect(e).toMatchObject({ term: 24, termMode: 'M', alignToCycle: true, termAction: 1, followOnTerm: { termAligned: false, termType: 1 } });
+      expect(e).not.toHaveProperty('followOnTermDetails');
       expect(e).not.toHaveProperty('discountCycle');
       expect(e).not.toHaveProperty('overridenVariableDiscount');
     }
@@ -96,6 +97,28 @@ describe('a quote with terms and discounts', () => {
     ['a discount that no longer stops', { discountCycle: undefined }],
   ])('throws on %s though the total is the same', async (_what, rec) => {
     await expect(client(mock(hard(), OK, hard({}, rec, named))).updateQuote('OR00000', change)).rejects.toThrow(/line 9002 changed its term or discount/);
+  });
+});
+
+describe('a recurring line with no term', () => {
+  const OPEN_ENDED = { term: 0, termMode: 'N', alignToCycle: false, termAction: 0, termForever: true };
+  const filled = [{ featureName: 'Email', aggregator: 0, value: 'user@example.com' }, { featureName: 'Extension', aggregator: 0, value: '100' }];
+  const open = (over = {}) => quote({ orderElement: [line(1), line(2, { ...OPEN_ENDED, chargeLevelDetails: [{ eventType: 'REC' }], orderElementAttribute: filled, ...over })] });
+
+  it('is sent as open-ended, so the plan cannot give it a term', async () => {
+    const m = mock(open(), OK, { ...open({ orderElementAttribute: [...filled].reverse() }), orderName: 'Renamed' });
+    await client(m).updateQuote('OR00000', { orderName: 'Renamed' });
+    const [oneTime, recurring] = m.apiCalls[1]!.body.orderElement;
+    expect(recurring).toMatchObject(OPEN_ENDED);
+    expect(recurring).not.toHaveProperty('followOnTerm');
+    expect(oneTime).not.toHaveProperty('term');
+  });
+
+  it.each([
+    ['a term it did not have', { term: 1, termMode: 'M', termForever: undefined }, /changed its term/],
+    ['a lost provisioning detail', { orderElementAttribute: [filled[0], { ...filled[1], value: '' }] }, /changed its provisioning details/],
+  ])('throws on %s though the total is the same', async (_what, over, message) => {
+    await expect(client(mock(open(), OK, { ...open(over), orderName: 'Renamed' })).updateQuote('OR00000', { orderName: 'Renamed' })).rejects.toThrow(message);
   });
 });
 
@@ -119,5 +142,42 @@ describe('updateQuote', () => {
     const m = mock();
     await expect(client(m).updateQuote('OR00000', { orderAttribute: [] })).rejects.toThrow(/Nothing to change/);
     expect(m.calls).toHaveLength(0);
+  });
+});
+
+describe('discardOrder', () => {
+  const at = (state: string, over = {}) => quote({ orderState: state, orderElement: [line(1, { orderElementState: state }), line(2, { orderElementState: state })], ...over });
+
+  it.each(['1034', '1005'])('names the current state (%s) once, and proves the order and its lines are deleted', async (state) => {
+    const m = mock(at(state), OK, at('1009'));
+    const res = await client(m).discardOrder('OR00000');
+    expect(m.apiCalls.map((c) => c.method)).toEqual(['GET', 'PUT', 'GET']);
+    const url = new URL(m.apiCalls[1]!.url);
+    expect(url.pathname).toBe('/rest/OrderService/v1/orders/OR00000/deleteOrder');
+    expect(url.searchParams.get('orderState')).toBe(state);
+    expect(res).toMatchObject({ orderNumber: 'OR00000', previousState: Number(state), state: 1009 });
+  });
+
+  it.each([
+    ['an active order', at('1006')],
+    ['one already deleted', at('1009')],
+    ['a cancellation waiting for billing', at('1005', { orderElement: [line(1, { orderElementState: '1005', actionType: 'Cancel' })] })],
+    ['an order with an active line', at('1005', { orderElement: [line(1, { orderElementState: '1005' }), line(2, { orderElementState: '1006' })] })],
+    ['an order with no lines to check', at('1005', { orderElement: [] })],
+  ])('refuses %s without sending anything', async (_what, before) => {
+    const m = mock(before);
+    await expect(client(m).discardOrder('OR00000')).rejects.toBeInstanceOf(OneBillQuoteNotWritableError);
+    expect(m.apiCalls.map((c) => c.method)).toEqual(['GET']);
+  });
+
+  it('throws when OneBill says OK and leaves the order or a line behind', async () => {
+    await expect(client(mock(at('1034'), OK, at('1034'))).discardOrder('OR00000')).rejects.toBeInstanceOf(OneBillQuoteVerificationError);
+    const half = at('1009', { orderElement: [line(1, { orderElementState: '1009' }), line(2)] });
+    await expect(client(mock(at('1034'), OK, half)).discardOrder('OR00000')).rejects.toThrow(/line 9002 is in state 1034/);
+  });
+
+  it('passes on a clean refusal, and says so when a refusal changed the order anyway', async () => {
+    await expect(client(mock(at('1034'), NO, at('1034'))).discardOrder('OR00000')).rejects.toBeInstanceOf(OneBillApiError);
+    await expect(client(mock(at('1034'), NO, at('1009'))).discardOrder('OR00000')).rejects.toThrow(/still changed/);
   });
 });

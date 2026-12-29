@@ -13,6 +13,9 @@ import { orderStateOf } from './model.js';
 import { normalizeName } from './names.js';
 import { findOwnIds, type NewPricePlan } from './pricePlan.js';
 import {
+  DISCARDED,
+  discardProblem,
+  notInState,
   OneBillQuoteNotWritableError,
   OneBillQuoteVerificationError,
   PENDING_BILLING,
@@ -537,6 +540,40 @@ export class OneBillWriteClient {
    */
   async convertQuoteToOrder(orderNumber: string): Promise<QuoteWriteResult> {
     return this.#writeQuote(orderNumber, PENDING_BILLING, {});
+  }
+
+  /**
+   * Discard a quote, or an order in Pending Billing, as Discard in OneBill's own menu does. It leaves every search; reading
+   * it by number still works and says Quote Deleted, and its PDF stays. No cancelling order is made. **It can't be undone here.**
+   *
+   * The address is not in OneBill's guide. An active order is refused: that needs a cancellation instead.
+   *
+   * @throws {OneBillQuoteNotWritableError} before sending anything, for one not verified as safe to discard.
+   * @throws {OneBillQuoteVerificationError} if the order or a line reads back in another state.
+   */
+  async discardOrder(orderNumber: string): Promise<QuoteWriteResult> {
+    const path = `/rest/OrderService/v1/orders/${assertPathSegment(orderNumber, 'order number')}`;
+    const before = await this.#http.request<Order>('GET', path);
+    const problem = discardProblem(before);
+    if (problem) throw new OneBillQuoteNotWritableError(`Refusing to discard ${orderNumber}: ${problem}.`, orderNumber);
+    const previousState = orderStateOf(before)!;
+    let refusal: unknown;
+    try {
+      const res = await this.#http.request<Rec>('PUT', `${path}/deleteOrder`, { query: { orderState: String(previousState) } });
+      if (res?.status !== 'OK') {
+        throw new OneBillApiError(`PUT ${path}/deleteOrder -> OneBill did not confirm the discard: ${JSON.stringify(res)?.slice(0, 300)}`, 200, path, 'PUT', res);
+      }
+    } catch (e) {
+      refusal = e;
+    }
+    const after = await this.#http.request<Order>('GET', path);
+    if (refusal !== undefined) {
+      if (notInState(after, previousState).length === 0) throw refusal;
+      throw new OneBillQuoteVerificationError(`OneBill answered with an error and still changed ${orderNumber}`, before, after, { cause: refusal });
+    }
+    const wrong = notInState(after, DISCARDED);
+    if (wrong.length > 0) throw new OneBillQuoteVerificationError(`${orderNumber} was not fully discarded: ${wrong.join('; ')}`, before, after);
+    return { orderNumber, previousState, state: DISCARDED, quoteVersion: after.quoteVersion, order: after };
   }
 
   async #writeQuote(orderNumber: string, target: number | undefined, changes: QuoteChanges): Promise<QuoteWriteResult> {

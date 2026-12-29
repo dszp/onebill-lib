@@ -800,12 +800,13 @@ To attach a file, use the write client:
 // Custom field names are the ones declared in your own OneBill settings.
 await writer.updateQuote('OR00000', { orderAttribute: [{ parameter: 'Project Code', value: 'P-100' }] });
 await writer.convertQuoteToOrder('OR00000'); // Pending Billing; activating is separate
+await writer.discardOrder('OR00000'); // a quote, or an order not activated yet
 ```
 
 `updateQuote` makes a new quote version. Both methods read the quote back and throw
 `OneBillQuoteVerificationError` if anything else changed. OneBill can answer with an error and still
 change an order, so read the order before trying again. Both refuse a quote with an order-level discount,
-add-ons, or a recurring line with no term, which have not been verified.
+add-ons, or a line whose term is followed by another term, which have not been verified.
 
 ```ts
 await writer.uploadSubscriberDocument('CLI00000', {
