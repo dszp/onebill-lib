@@ -27,9 +27,11 @@ import {
 } from './quoteUpdate.js';
 
 /**
- * The one write this library performs, and the empirical facts that shape it.
+ * Every write this library performs lives in this file: subscriber links, document upload, quotes, and
+ * the catalogue. Each endpoint treats fields you leave out differently, so each write has its own shape.
+ * The rules for quotes are at the top of `quoteUpdate.ts`; the ones for the catalogue are on its methods.
  *
- * All verified live against a OneBill tenant on 2026-07-31:
+ * The facts behind the SUBSCRIBER writes, all verified live against a OneBill tenant on 2026-07-31:
  *
  * 1. **A partial PUT is not safe.** Sending `{externalId}` alone to
  *    `PUT /rest/SubscriberService/v1/subscribers/{acct}` returned 200 and set the field — and also

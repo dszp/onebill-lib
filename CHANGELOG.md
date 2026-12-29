@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-28
+
 ### Added
 
 - **`OneBillWriteClient.uploadSubscriberDocument`** attaches a file to a subscriber's Documents. OneBill
@@ -39,6 +41,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - State `1002` is `Quote Sent`: sent to the subscriber, for e-signature or as a plain notification. The
   API does not say which.
+- The README has sections for quote writes and for errors, and no longer describes the library as read-only.
 - `ARCHITECTURE.md` explains how quote writes work and why each check exists.
 - The signed PDF replaces the unsigned one at `getQuoteDocument`, under the same version and `docName`.
 

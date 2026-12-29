@@ -61,7 +61,7 @@ construction, since it exposes no write method to reach.
 ## The read/write split is structural, not a convention
 
 `OneBillHttp` is held in a `#private` field and never exported from the barrel. `OneBillReadClient`
-exposes only GET methods, with no generic `call()` or `request()` escape hatch.
+exposes only GET methods, with one exception below, and no generic `call()` or `request()` escape hatch.
 
 Together those mean that holding a read client is *proof* you cannot write — a guarantee by
 construction rather than by discipline. Exporting the transport, merging the two client classes, or
@@ -286,8 +286,8 @@ address across that tenant, including all 12 genuinely exempt ones.
 
 ## Documents: `type` stopped being returned
 
-`GET /subscribers/{acct}/documents` returns hand-uploaded attachments — contracts, exemption
-certificates, receipts. No generated artefact is stored there, not even invoices, so it is an
+`GET /subscribers/{acct}/documents` returns what someone uploaded, by hand or through the API —
+contracts, exemption certificates, receipts. No generated artefact is stored there, not even invoices, so it is an
 attachment repository rather than a document archive.
 
 Two shapes matter. `documents` is **usually absent rather than an empty array** when an account
@@ -303,8 +303,12 @@ tracks neither the type chosen nor the visibility flag; a document uploaded as a
 `filter(d => d.type === 'Supporting Document')` drops every recent document, which is exactly where
 current exemption certificates are. Match on `name`.
 
-The list response also embeds each file's full base64 content with no metadata-only mode, so a
-tenant-wide sweep downloads every attachment.
+The list response also embeds each file's full base64 content, and `getSubscriberDocuments` always asks
+for it, so a tenant-wide sweep downloads every attachment.
+
+`uploadSubscriberDocument` is the one write here that does not read back. The upload response carries no
+id, and proving the file is there would mean downloading every document on the account, so the caller
+decides when that is worth it. Nothing can delete a document once it is stored.
 
 ## The status filter, and the second silent omission
 

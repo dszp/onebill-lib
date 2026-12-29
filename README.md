@@ -1,9 +1,9 @@
 # @dszp/onebill-lib
 
 Portable, **Node-free** toolkit for the [OneBill](https://www.onebillsoftware.com/) billing and
-subscription API: a read-only client, a separate write client that reads back every change it makes, and
-a generic codec that lets one Subscriber's `externalId` field carry links to several other systems at
-once.
+subscription API: a read-only client, a separate write client that checks its changes by reading them
+back, and a generic codec that lets one Subscriber's `externalId` field carry links to several other
+systems at once.
 
 Web APIs only, zero runtime dependencies, injectable `fetch` — the same built output runs unchanged
 in a Cloudflare Worker, in Node, and in a browser.
@@ -277,7 +277,8 @@ result.collateral;  // unrelated fields that moved — expected to be empty, wor
 ```
 
 Writes are a separate class from reads, so holding an `OneBillReadClient` stays proof you cannot
-write. Three behaviours of the subscriber writes are not caution but necessity, all verified against a
+write. The write client covers subscriber links, quotes, the catalogue, and
+[document upload](#documents), the one write that does not read back. Three behaviours of the subscriber writes are not caution but necessity, all verified against a
 live tenant:
 
 - **It always reads first and PUTs the whole record back.** A partial PUT of `{externalId}` alone
@@ -817,8 +818,8 @@ document uploaded as an externally-visible `Contract` came back untyped just as 
 it drops every recent document.
 
 `documents` is absent rather than empty when an account has none, which `getSubscriberDocuments`
-normalises to `[]`. Note the list response embeds every file's full base64 content and offers no
-metadata-only mode, so listing downloads everything — fetch per account rather than sweeping.
+normalises to `[]`. Note `getSubscriberDocuments` gets every file's full base64 content, so listing
+downloads everything — fetch per account rather than sweeping.
 
 To attach a file, use the write client:
 
@@ -831,6 +832,18 @@ await writer.uploadSubscriberDocument('CLI00000', {
 
 **An upload is permanent.** There is no known way to delete a document, and OneBill accepts the same
 file twice. If a call fails, read the documents back before you try again.
+
+## Errors
+
+OneBill reports many failures with HTTP 200 and an error in the body. The clients check for that, so a
+failed call throws instead of returning an error that looks like data.
+
+| Error | Meaning |
+|---|---|
+| `OneBillApiError` | OneBill refused the request. `status` is `200` when the error was in the body. A network failure throws `fetch`'s own error instead |
+| `OneBillNoQuoteDocumentError`, `OneBillInvoiceNotFoundError` | The document or invoice does not exist |
+| `OneBillInactiveAccountError`, `OneBillCatalogConflictError`, `OneBillQuoteNotWritableError` | The library refused the write. **Nothing was sent** |
+| `OneBillWriteVerificationError`, `OneBillCatalogVerificationError`, `OneBillQuoteVerificationError` | The record read back is not as asked. **The write may have been applied**, so read the record before trying again |
 
 ## Develop
 
