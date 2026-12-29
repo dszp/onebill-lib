@@ -18,6 +18,8 @@ src/
   recurring.ts    Recurring-subscription reconciliation against a caller-supplied rulebook. Pure.
   catalog.ts      buildCatalogIndex — plan name -> plan and product code. Pure.
   pricePlan.ts    pricePlanFromTemplate — a new plan body from an existing plan. Pure.
+  quoteUpdate.ts  A quote write's body, its refusals, and what must read back unchanged. Pure.
+  names.ts        normalizeName — how plan names are compared. Pure.
   sellable.ts     Which plans can be sold today; each charge's price, floor and ceiling. Pure.
   contacts.ts     An account's contacts as name/email/title; the contact a quote names. Pure.
   payment.ts      paymentMethodStatus — payInfo reduced to a yes/no and a kind. Pure.
@@ -491,6 +493,28 @@ The server has side effects on edit, and `updatePricePlan` doesn't count them as
 **The UI is no guide here.** OneBill's pricing screen saves over GWT-RPC, not JSON, so the
 capture-the-UI's-payload method that found `fieldsToRemove` gives a field list but no request body.
 The REST shapes above came from the spec plus testing on a disposable product.
+
+## Writing a quote: OK is not proof
+
+Changing a quote and turning it into an order are one request, `PUT /orders/{number}`, with a target
+state. Three of its behaviours answer `OK` and do something else, so `quoteUpdate.ts` builds the whole
+body from a fresh read and compares the order afterwards:
+
+- **A line without its `elementId` is added, not matched.** The total doubles.
+- **A term left out is reset to the plan's default.** The total does not move, so only reading the lines
+  shows it. A recurring line with no term sends that for the same reason.
+- **What follows the term has two names.** It is read as `followOnTermDetails` and written as
+  `followOnTerm`. Under the first name OneBill ignores it and uses the plan's own setting.
+
+Discounts, an overridden price, provisioning details and notes survive unsent, so they are checked where
+the API returns them and never resent. A body with no lines is refused, so changing one custom field still
+sends every line. The library refuses shapes it has not seen survive a write. That list shrinks by
+measuring, not by assuming.
+
+`discardOrder` is a different address, `PUT /orders/{number}/deleteOrder?orderState=`, absent from
+OneBill's guide. The state in the query is the order's **current** one. An order that cancels something can
+wait in Pending Billing like any other, and discarding it would undo the cancellation, so a line whose
+`actionType` is not `New` is refused.
 
 ## The link codec
 

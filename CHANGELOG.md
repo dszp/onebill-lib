@@ -15,9 +15,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`OneBillWriteClient.updateQuote`** changes a quote's name or its custom fields. You name each field as
   your own OneBill settings do; the library ships no field names. Saving makes a new quote version.
 - **`OneBillWriteClient.convertQuoteToOrder`** turns a quote into an order in Pending Billing, without
-  activating it. Both read the quote back and throw if a line, term, discount, provisioning detail, total or
-  custom field is not as asked. Both refuse, before sending anything, a quote that is not in state `1034`, has an order-level
-  discount or add-ons, or has a line whose term is followed by another term: those are not verified yet.
+  activating it.
+- `updateQuote` and `convertQuoteToOrder` read the quote back and throw if a line, term, discount,
+  provisioning detail, total or custom field is not as asked. Before sending anything, they refuse a quote
+  that is not in state `1034`, has an order-level discount or add-ons, or has a line whose term is followed
+  by another term: those are not verified yet.
 - **`OneBillWriteClient.discardOrder`** discards a quote, or an order in Pending Billing, as Discard in
   OneBill's own menu does. It refuses an active order and an order that changes or cancels something, and
   throws unless the order and every line read back as deleted.
@@ -30,12 +32,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`isQuoteOrder` returns `true` for a draft quote** (state `1035`, `Quote Draft`): saved, but not yet
   created.
 - **`isQuoteOrder` returns `true` for a deleted quote** (state `1009`, `Quote Deleted`). No search lists
-  one, but `getOrder` still returns it, so check for `1009` before treating a quote as current.
+  one, but `getOrder` still returns it, so check for `1009` before treating a quote as current. A
+  discarded order reads `1009` too.
 
 ### Documentation
 
 - State `1002` is `Quote Sent`: sent to the subscriber, for e-signature or as a plain notification. The
   API does not say which.
+- `ARCHITECTURE.md` explains how quote writes work and why each check exists.
 - The signed PDF replaces the unsigned one at `getQuoteDocument`, under the same version and `docName`.
 
 ## [0.8.0] — 2026-12-17
