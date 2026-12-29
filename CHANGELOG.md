@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.1] — 2026-12-29
+
 ### Fixed
 
 - **`updateQuote` and `convertQuoteToOrder` refuse a quote with a custom field that has several values or is a
