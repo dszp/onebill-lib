@@ -7,6 +7,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-28
+
 ### Added
 
 - **`OneBillWriteClient.createQuote`** creates a quote with its lines, terms, discounts, prices, note, expiry
