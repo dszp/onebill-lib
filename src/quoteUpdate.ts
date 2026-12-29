@@ -103,11 +103,18 @@ const termOf = (e: Rec): Rec => {
 const details = (e: Rec): string =>
   JSON.stringify(((e.orderElementAttribute ?? []) as Rec[]).map((a) => [String(a.featureName), String(a.aggregator ?? ''), String(a.value ?? '')].join('\n')).sort());
 
+/** Whether every custom field is one name with one plain value, which is all that this write sends back. */
+function simpleAttributes(o: Order): boolean {
+  const all = attributes(o) as unknown as Rec[];
+  return new Set(all.map((a) => String(a.parameter))).size === all.length && all.every((a) => Object.values(a).every((v) => typeof v !== 'object' || v === null));
+}
+
 /** Why this quote must not be written, or `undefined` when it may be. */
 export function quoteWriteProblem(order: Order): string | undefined {
   if (orderStateOf(order) !== QUOTE_CREATED) return `it is ${order.orderStatus ?? 'in an unknown state'}, not Quote Created`;
   if (lines(order).length === 0) return 'it has no lines';
   if (order.orderLevelDiscount === true) return 'it has an order-level discount';
+  if (!simpleAttributes(order)) return 'a custom field has several values or is a group';
   for (const e of lines(order)) {
     if (LINE_FIELDS.some((f) => e[f] === undefined || e[f] === null || e[f] === '')) return 'a line is missing a field the update needs';
     if (nonZero(followOnTerm(e).term)) return 'a line is followed by another term';
