@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`OneBillWriteClient.createQuote`** creates a quote with its lines, terms, discounts, prices, note, expiry
+  date and custom fields, then reads it back and throws if anything is not as asked.
+- **`validateOrder` prices discounts.** It sends `overridenVariableDiscount`, `discountCycle` and
+  `flexibleDiscountCycle`, which it dropped before, so a discounted line was priced in full.
+
 ## [0.9.0] — 2026-12-28
 
 ### Added

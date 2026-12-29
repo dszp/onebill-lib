@@ -1,4 +1,4 @@
-import type { Order, Rec } from './model.js';
+import type { DraftOrderElement, Order, Rec } from './model.js';
 import { orderStateOf } from './model.js';
 
 /**
@@ -180,4 +180,101 @@ export function notInState(order: Order, state: number): string[] {
     ...(orderStateOf(order) === state ? [] : [`the order is in state ${orderStateOf(order)}, not ${state}`]),
     ...lines(order).filter((e) => Number(e.orderElementState) !== state).map((e) => `line ${e.elementId} is in state ${e.orderElementState}`),
   ];
+}
+
+/** One line of a new quote. */
+export interface NewQuoteLine extends DraftOrderElement {
+  actionType: 'New';
+  /** What happens when `term` ends: `1` renews automatically. */
+  termAction?: number;
+  alignToCycle?: boolean;
+  /** An open-ended line with no term. Send it with `term: 0` and `termMode: 'N'`. */
+  termForever?: boolean;
+  /**
+   * What follows the term; `{ termAligned: false, termType: 1 }` is open-ended. OneBill returns this as `followOnTermDetails`
+   * and ignores it when it is sent under that name.
+   */
+  followOnTerm?: { termAligned?: boolean; termType?: number };
+  /** Values for the plan's own attributes, by `featureName`. */
+  orderElementAttribute?: readonly { featureName: string; value: string; uomCode?: string; type?: string }[];
+}
+
+/** A quote for {@link OneBillWriteClient.createQuote}. */
+export interface NewQuote {
+  accountNumber: string;
+  orderElement: readonly NewQuoteLine[];
+  /** OneBill uses the order number when this is left out. */
+  orderName?: string;
+  /** Printed on the quote. Line breaks are kept. Not in OneBill's guide. */
+  note?: string;
+  /** ISO timestamp with offset. OneBill applies its own period when this is left out. Not in OneBill's guide. */
+  expiryDate?: string;
+  /** Custom fields, by the names in your OneBill settings. */
+  orderAttribute?: readonly OrderAttribute[];
+}
+
+export interface CreateQuoteResult {
+  orderNumber: string;
+  quoteVersion?: number | string;
+  /** The quote as read back. */
+  order: Order;
+}
+
+const NEW_QUOTE_FIELDS = ['accountNumber', 'orderElement', 'orderName', 'note', 'expiryDate', 'orderAttribute'];
+const NEW_LINE_FIELDS = [
+  'type', 'referenceId', 'actionType', 'quantity', 'fulfilledDate', 'shipAddId', 'term', 'termMode', 'termAction', 'alignToCycle', 'termForever',
+  'followOnTerm', 'overridenVariableDiscount', 'discountCycle', 'flexibleDiscountCycle', 'overrideCharge', 'orderElementAttribute',
+];
+
+/**
+ * The body for a new quote. Only fields seen to survive a create are accepted, so nothing is dropped in silence and no order
+ * flag can turn the quote into something billable. Verified live 2026-12-28.
+ */
+export function newQuoteBody(quote: NewQuote): Rec {
+  const extra = Object.keys(quote).find((k) => !NEW_QUOTE_FIELDS.includes(k));
+  if (extra) throw new Error(`createQuote does not send ${JSON.stringify(extra)}`);
+  if (!quote.orderElement?.length) throw new Error('The quote has no lines');
+  for (const e of quote.orderElement) {
+    if ('followOnTermDetails' in e) throw new Error('Send what follows a term as followOnTerm: OneBill ignores followOnTermDetails in a request');
+    const unknown = Object.keys(e).find((k) => !NEW_LINE_FIELDS.includes(k));
+    if (unknown) throw new Error(`createQuote does not send the line field ${JSON.stringify(unknown)}`);
+    if (e.actionType !== 'New') throw new Error("Every line of a new quote must have actionType 'New'");
+  }
+  return { ...quote, orderState: String(QUOTE_CREATED) };
+}
+
+const same = (a: unknown, b: unknown): boolean =>
+  String(a) === String(b) || (a !== '' && b !== '' && b !== undefined && b !== null && Number(a) === Number(b));
+
+/** Whether a line read back carries everything its request asked for. */
+function lineMatches(want: NewQuoteLine, got: Rec): boolean {
+  const fields = ['referenceId', 'quantity', 'shipAddId', 'term', 'termMode', 'termAction', 'alignToCycle', 'termForever', 'overridenVariableDiscount', 'discountCycle', 'flexibleDiscountCycle'] as const;
+  return (
+    fields.every((f) => want[f] === undefined || (got[f] === undefined && f === 'shipAddId') || same(want[f], got[f])) &&
+    (want.followOnTerm?.termType === undefined || same(want.followOnTerm.termType, followOnTerm(got).termType)) &&
+    (want.overrideCharge ?? []).every((c) => ((got.overrideCharge ?? []) as Rec[]).some((g) => same(c.chargeId, g.chargeId) && same(c.amount, g.amount))) &&
+    (want.orderElementAttribute ?? []).every((a) => ((got.orderElementAttribute ?? []) as Rec[]).some((g) => g.featureName === a.featureName && String(g.value ?? '') === a.value))
+  );
+}
+
+/** Everything in the created quote that is not what was asked for. Empty means it is all there. */
+export function newQuoteDifferences(quote: NewQuote, after: Order): string[] {
+  const out: string[] = [];
+  if (orderStateOf(after) !== QUOTE_CREATED) out.push(`it is in state ${orderStateOf(after)}, not ${QUOTE_CREATED}`);
+  const got = [...lines(after)];
+  if (got.length !== quote.orderElement.length) out.push(`it has ${got.length} lines, not ${quote.orderElement.length}`);
+  quote.orderElement.forEach((want, i) => {
+    // The same position first: two lines for one plan can differ only in a field one of them leaves out.
+    const at = got[i] && lineMatches(want, got[i]) ? i : got.findIndex((g) => g && lineMatches(want, g));
+    if (at < 0) out.push(`line ${i + 1} is not as asked`);
+    else delete got[at];
+  });
+  if (quote.orderName !== undefined && after.orderName !== quote.orderName) out.push('its name was not stored');
+  if (quote.note && !((after.note ?? []) as Rec[]).some((n) => n.note === quote.note)) out.push('its note was not stored');
+  if (quote.expiryDate && Date.parse(after.expiryDate ?? '') !== Date.parse(quote.expiryDate)) out.push(`its expiry date is ${after.expiryDate}`);
+  const stored = new Map(attributes(after).map((a) => [String(a.parameter), String(a.value ?? '')]));
+  for (const a of quote.orderAttribute ?? []) {
+    if ((stored.get(a.parameter) ?? '') !== a.value) out.push(`custom field ${JSON.stringify(a.parameter)} was not stored; check that it is declared for orders in OneBill`);
+  }
+  return out;
 }

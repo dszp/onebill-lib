@@ -73,6 +73,9 @@ export {
 export {
   OneBillQuoteNotWritableError,
   OneBillQuoteVerificationError,
+  type CreateQuoteResult,
+  type NewQuote,
+  type NewQuoteLine,
   type OrderAttribute,
   type QuoteChanges,
   type QuoteWriteResult,

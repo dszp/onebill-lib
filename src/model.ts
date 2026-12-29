@@ -877,6 +877,12 @@ export interface DraftOrderElement {
   termMode?: string;
   /** An address id from the account's `address[]`. */
   shipAddId?: string;
+  /** Percent off the line, e.g. `'10'`. OneBill's spelling. */
+  overridenVariableDiscount?: string;
+  /** End the discount after this many cycles. */
+  discountCycle?: number;
+  /** The cycles the discount applies to, e.g. `'3-5,7'`. */
+  flexibleDiscountCycle?: string;
   /** Price overrides. A price below the charge's floor is refused. */
   overrideCharge?: { chargeId: string; chargeType: string; amount: number }[];
 }

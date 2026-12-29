@@ -181,3 +181,69 @@ describe('discardOrder', () => {
     await expect(client(mock(at('1034'), NO, at('1009'))).discardOrder('OR00000')).rejects.toThrow(/still changed/);
   });
 });
+
+describe('createQuote', () => {
+  const NEW = {
+    accountNumber: 'CLI00000', orderName: 'Example', note: 'First.\n\nSecond.', expiryDate: '2027-01-11T00:00:00-08:00',
+    orderAttribute: [{ parameter: 'Project Code', value: 'P-1' }],
+    orderElement: [
+      { type: '2', referenceId: '71', actionType: 'New' as const, quantity: '2', shipAddId: '5', overrideCharge: [{ chargeId: '7', chargeType: 'ONE_TIME', amount: 160 }] },
+      { type: '2', referenceId: '72', actionType: 'New' as const, quantity: '1', term: 24, termMode: 'M', termAction: 1, alignToCycle: true, followOnTerm: { termAligned: false, termType: 1 },
+        overridenVariableDiscount: '10', discountCycle: 3, orderElementAttribute: [{ featureName: 'First', value: 'Alex', uomCode: 'TEXT', type: '0' }] },
+    ],
+  };
+  const one = (over = {}) => line(1, { quantity: '2.00', overrideCharge: [{ chargeId: '7', amount: 160 }], ...over });
+  const two = (over = {}) => line(2, { term: 24, termMode: 'M', termAction: 1, alignToCycle: true, followOnTermDetails: { termAligned: false, termType: 1 },
+    overridenVariableDiscount: '10', discountCycle: 3, orderElementAttribute: [{ featureName: 'First', value: 'Alex' }, { featureName: 'PIN', value: '0000' }], ...over });
+  const made = (over = {}) => quote({ quoteVersion: 1, note: [{ note: 'First.\n\nSecond.' }], expiryDate: '2027-01-11T00:00:00-08:00', orderElement: [one(), two()], ...over });
+  const CREATED = { status: 'OK', orderNumber: 'OR00000' };
+
+  it('posts the quote once in the Quote Created state and reads it back', async () => {
+    const m = mock(CREATED, made());
+    const res = await client(m).createQuote(NEW);
+    expect(m.apiCalls.map((c) => c.method)).toEqual(['POST', 'GET']);
+    expect(new URL(m.apiCalls[0]!.url).pathname).toBe('/rest/OrderService/v1/order');
+    expect(m.apiCalls[0]!.body).toEqual({ ...NEW, orderState: '1034' });
+    expect(res).toMatchObject({ orderNumber: 'OR00000', quoteVersion: 1 });
+  });
+
+  it('accepts the lines back in another order', async () => {
+    await expect(client(mock(CREATED, made({ orderElement: [two(), one()] }))).createQuote(NEW)).resolves.toBeDefined();
+  });
+
+  it.each([
+    ['a missing line', made({ orderElement: [one()] }), /1 lines, not 2/],
+    ['a term reset to the plan default', made({ orderElement: [one(), two({ term: 0, termMode: 'N' })] }), /line 2/],
+    ['another follow-on term', made({ orderElement: [one(), two({ followOnTermDetails: { termType: 0 } })] }), /line 2/],
+    ['a lost discount', made({ orderElement: [one(), two({ overridenVariableDiscount: undefined })] }), /line 2/],
+    ['a lost price', made({ orderElement: [one({ overrideCharge: [{ chargeId: '7', amount: 179 }] }), two()] }), /line 1/],
+    ['a lost detail', made({ orderElement: [one(), two({ orderElementAttribute: [] })] }), /line 2/],
+    ['a custom field not stored', made({ orderAttribute: [] }), /"Project Code"/],
+    ['a lost name', made({ orderName: 'OR00000' }), /name/],
+    ['a lost note', made({ note: [] }), /note/],
+    ['another expiry date', made({ expiryDate: '2027-01-27T00:00:00-08:00' }), /expiry/],
+    ['an order instead of a quote', made({ orderState: '1005' }), /state 1005, not 1034/],
+  ])('throws on %s, naming the quote that now exists', async (_what, after, message) => {
+    const err: any = await client(mock(CREATED, after)).createQuote(NEW).catch((e) => e);
+    expect(err).toBeInstanceOf(OneBillQuoteVerificationError);
+    expect(err.message).toMatch(message);
+    expect(err.message).toMatch(/OR00000 was created/);
+  });
+
+  it.each([
+    ['no lines', { ...NEW, orderElement: [] }, /no lines/],
+    ['the read name of the follow-on term', { ...NEW, orderElement: [{ ...NEW.orderElement[0], followOnTermDetails: {} }] }, /followOnTerm/],
+    ['an unknown line field', { ...NEW, orderElement: [{ ...NEW.orderElement[0], addOnElements: [] }] }, /addOnElements/],
+    ['an order flag', { ...NEW, billThisOrder: true }, /billThisOrder/],
+    ['a line that is not New', { ...NEW, orderElement: [{ ...NEW.orderElement[0], actionType: 'Cancel' }] }, /New/],
+  ])('refuses %s before sending anything', async (_what, draft, message) => {
+    const m = mock();
+    await expect(client(m).createQuote(draft as any)).rejects.toThrow(message);
+    expect(m.calls).toHaveLength(0);
+  });
+
+  it('passes on a refusal, and never calls an unnumbered answer a success', async () => {
+    await expect(client(mock(NO)).createQuote(NEW)).rejects.toBeInstanceOf(OneBillApiError);
+    await expect(client(mock({ status: 'OK' })).createQuote(NEW)).rejects.toThrow(/did not confirm/);
+  });
+});

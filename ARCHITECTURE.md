@@ -515,6 +515,12 @@ the API returns them and never resent. A body with no lines is refused, so chang
 sends every line. The library refuses shapes it has not seen survive a write. That list shrinks by
 measuring, not by assuming.
 
+Creating a quote is a `POST` to `/order` with the state set to Quote Created, and the same rules hold: a
+follow-on term sent under its read name would be lost. `createQuote` therefore takes a closed set of
+fields and throws on any other, so an order flag can't slip through and nothing is dropped in silence.
+`note` and `expiryDate` work and are absent from OneBill's guide; `note` is a string here and a list when
+read.
+
 `discardOrder` is a different address, `PUT /orders/{number}/deleteOrder?orderState=`, absent from
 OneBill's guide. The state in the query is the order's **current** one. An order that cancels something can
 wait in Pending Billing like any other, and discarding it would undo the cancellation, so a line whose
