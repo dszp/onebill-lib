@@ -68,6 +68,7 @@ export {
   type UpdatePricePlanResult,
   type SetExternalIdOptions,
   type SetExternalIdResult,
+  type SetQuoteTemplateResult,
   type SetLinksResult,
 } from './writeClient.js';
 export {

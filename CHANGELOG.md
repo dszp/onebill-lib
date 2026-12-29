@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`OneBillWriteClient.setQuoteTemplate`** chooses the template OneBill renders a subscriber's or a lead's new
+  quotes with, then reads the record back. Existing quotes keep the template they were created with.
+
 ## [0.10.1] — 2026-12-29
 
 ### Fixed

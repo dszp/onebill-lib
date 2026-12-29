@@ -868,6 +868,15 @@ await writer.uploadSubscriberDocument('CLI00000', {
 **An upload is permanent.** There is no known way to delete a document, and OneBill accepts the same
 file twice. If a call fails, read the documents back before you try again.
 
+## Quote templates
+
+```ts
+await writer.setQuoteTemplate('CLI00000', 'subscriber', 'Your Template Name'); // or 'lead'
+```
+
+New quotes for that account use the template. Existing quotes keep the one they were created with. An account
+with no template of its own uses OneBill's default, and its `previous` comes back empty.
+
 ## Errors
 
 OneBill reports many failures with HTTP 200 and an error in the body. The clients check for that, so a

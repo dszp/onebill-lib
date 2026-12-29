@@ -706,3 +706,60 @@ describe('uploadSubscriberDocument', () => {
     expect(mock.apiCalls).toHaveLength(1);
   });
 });
+
+describe('setQuoteTemplate', () => {
+  const call = (mock: ReturnType<typeof mockFetch>, to = 'Short_Template', kind: 'subscriber' | 'lead' = 'subscriber') =>
+    client(mock).setQuoteTemplate('CLI00000', kind, to);
+
+  it('sends the whole record back with only the template changed, and reads it back', async () => {
+    const { mock, puts } = subscriberServer(record('CRM:1', { billingType: 'PREPAID' }));
+    expect(await call(mock)).toEqual({ accountNumber: 'CLI00000', previous: 'Example_Template', stored: 'Short_Template', changed: true, collateral: [] });
+    expect(puts[0]!.body).toMatchObject({ accountName: 'Acme Division 1', externalId: 'CRM:1', billingType: 'PREPAID', quoteTemplateName: 'Short_Template' });
+    expect(puts[0]!.url).toContain('/v1/subscribers/CLI00000');
+  });
+
+  it('reads an account with no template of its own as an empty previous value', async () => {
+    const { quoteTemplateName: _, ...bare } = record('');
+    const { mock } = subscriberServer(bare);
+    expect(await call(mock)).toMatchObject({ previous: '', stored: 'Short_Template', changed: true });
+  });
+
+  it('sends nothing when the account already has it', async () => {
+    const { mock, puts } = subscriberServer(record(''));
+    expect(await call(mock, 'Example_Template')).toMatchObject({ changed: false, collateral: [] });
+    expect(puts).toHaveLength(0);
+  });
+
+  it('never sends payment details, on a subscriber or a lead', async () => {
+    for (const kind of ['subscriber', 'lead'] as const) {
+      const { mock, puts } = subscriberServer(record('', { payInfo: [{ creditCardInfo: { cardNumber: '**** 0000' } }] }), (b, st) => ({ ...st, quoteTemplateName: b.quoteTemplateName }));
+      expect(await call(mock, 'Short_Template', kind)).toMatchObject({ changed: true, collateral: [] });
+      expect(puts[0]!.body).not.toHaveProperty('payInfo');
+      expect(puts[0]!.body).not.toHaveProperty('status');
+    }
+  });
+
+  it('writes a lead at its own address, contacts included', async () => {
+    const { mock, puts } = subscriberServer(record('', { contact: [{ id: '1', firstName: 'Pat' }], accountStatus: 'Open' }));
+    await call(mock, 'Short_Template', 'lead');
+    expect(puts[0]!.url).toContain('/v1/leads/CLI00000');
+    expect(puts[0]!.body.contact).toEqual([{ id: '1', firstName: 'Pat' }]);
+  });
+
+  it('names other fields that moved', async () => {
+    const { mock } = subscriberServer(record(''), (b) => ({ ...b, accountOwnerId: '9', externalId: 'X' }));
+    expect((await call(mock)).collateral).toEqual(['accountOwnerId', 'externalId']);
+  });
+
+  it('throws when OneBill says OK and keeps the old template', async () => {
+    const { mock } = subscriberServer(record(''), (_b, st) => st);
+    await expect(call(mock)).rejects.toThrow(/did not take/);
+  });
+
+  it('refuses a closed subscriber and a blank name before writing', async () => {
+    const { mock, puts } = subscriberServer(record('', { accountStatus: 'Closed' }));
+    await expect(call(mock)).rejects.toBeInstanceOf(OneBillInactiveAccountError);
+    await expect(call(mock, ' ')).rejects.toThrow(/template name/);
+    expect(puts).toHaveLength(0);
+  });
+});
