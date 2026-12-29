@@ -319,10 +319,11 @@ the quote exists by then, and `error.after` holds it. It accepts only fields tha
 survive, and throws on any other before sending. **After any other error, look for the quote before you
 try again**: OneBill accepts the same quote twice.
 
-**Creating a quote can email the customer at once.** On a live tenant connected to DocuSign, a quote
-created this way was sent through DocuSign, and discarding it sent a cancellation. Quotes made in
-OneBill's own form at the time were not sent. No field that prevents it is known, and the order's state
-does not show it. Try it on a test account first.
+**Creating a quote can put it in DocuSign.** On a live tenant that had been connected to DocuSign, a quote
+created this way got a DocuSign envelope, and DocuSign emailed a "Voided" notice when it was discarded.
+Quotes made in OneBill's own form at the time got none. Whether a signing request is emailed too is not
+known. No field that prevents the envelope is known, and the order's state does not show it. Try it on a
+test account first.
 
 The PDF names the login that made the request as the contact, so give that login a name and an email
 address your customers can use.
