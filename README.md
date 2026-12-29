@@ -292,6 +292,41 @@ live tenant:
 
 `{dryRun: true}` reads and reports what would be written without sending anything.
 
+### Quotes: create
+
+```ts
+const res = await writer.createQuote({
+  accountNumber: 'CLI00000',
+  orderName: 'Example office phones',
+  note: 'Prices are good through the date above.\n\nCall with questions.',
+  expiryDate: '2027-01-31T00:00:00-08:00',
+  orderAttribute: [{ parameter: 'Project Code', value: 'P-100' }],
+  orderElement: [{
+    type: '2', referenceId: plan.id!, actionType: 'New', quantity: '2',
+    fulfilledDate: '2027-01-04T00:00:00-08:00', shipAddId: addressId,
+    term: 24, termMode: 'M', termAction: 1, alignToCycle: true,
+    followOnTerm: { termAligned: false, termType: 1 },  // open-ended after the term
+    overridenVariableDiscount: '10', discountCycle: 3,  // 10% off for three cycles; OneBill's spelling
+  }],
+});
+res.orderNumber;  // a new quote in Quote Created, version 1, with its PDF ready
+```
+
+Price the lines with `validateOrder` first: it accepts the same discounts and prices, and saves nothing.
+
+`createQuote` reads the quote back and throws `OneBillQuoteVerificationError` if anything is not as asked;
+the quote exists by then, and `error.after` holds it. It accepts only fields that have been seen to
+survive, and throws on any other before sending. **After any other error, look for the quote before you
+try again**: OneBill accepts the same quote twice.
+
+**Turn off OneBill's DocuSign integration first.** With it on, a quote created this way got a DocuSign
+envelope, although quotes made in OneBill's own form with "Notify Subscriber" unticked get none. Neither
+the response nor the order's state showed it, and DocuSign emailed a "Voided" notice when the quote was
+discarded. With the integration off, neither happened. No field that prevents the envelope is known.
+
+The PDF names the login that made the request as the contact, so give that login a name and an email
+address your customers can use.
+
 ### Quotes: change, convert, discard
 
 ```ts

@@ -893,7 +893,7 @@ function validationProblems(body: unknown): OrderValidationProblem[] {
   }));
 }
 
-const ELEMENT_FIELDS = ['type', 'referenceId', 'actionType', 'quantity', 'fulfilledDate', 'term', 'termMode', 'shipAddId'] as const;
+const ELEMENT_FIELDS = ['type', 'referenceId', 'actionType', 'quantity', 'fulfilledDate', 'term', 'termMode', 'shipAddId', 'overridenVariableDiscount', 'discountCycle', 'flexibleDiscountCycle'] as const;
 
 /** The validate body, from known fields only. Everything else on the caller's object is dropped. */
 function validateBody(draft: DraftOrder): DraftOrder {

@@ -652,6 +652,13 @@ describe('validateOrder', () => {
       overrideCharge: [{ chargeId: '7', chargeType: 'ONE_TIME', amount: 1 }] }] });
   });
 
+  it('sends a line discount, so the price is the discounted one', async () => {
+    const mock = mockFetch({ responses: [{ body: { status: 'OK' } }] });
+    const off = { ...draft, orderElement: [{ ...draft.orderElement[0]!, overridenVariableDiscount: '10', discountCycle: 3, flexibleDiscountCycle: '1-3' }] };
+    await client(mock).validateOrder(off);
+    expect(mock.apiCalls[0]!.body).toEqual(off);
+  });
+
   it('still throws a transport failure', async () => {
     const mock = mockFetch({ responses: [{ status: 502, rawBody: '<html>Bad gateway</html>' }] });
     await expect(client(mock).validateOrder(draft)).rejects.toBeInstanceOf(OneBillApiError);

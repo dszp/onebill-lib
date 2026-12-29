@@ -15,6 +15,8 @@ import { findOwnIds, type NewPricePlan } from './pricePlan.js';
 import {
   DISCARDED,
   discardProblem,
+  newQuoteBody,
+  newQuoteDifferences,
   notInState,
   OneBillQuoteNotWritableError,
   OneBillQuoteVerificationError,
@@ -22,6 +24,8 @@ import {
   quoteWriteBody,
   quoteWriteDifferences,
   quoteWriteProblem,
+  type CreateQuoteResult,
+  type NewQuote,
   type QuoteChanges,
   type QuoteWriteResult,
 } from './quoteUpdate.js';
@@ -519,6 +523,34 @@ export class OneBillWriteClient {
         res,
       );
     }
+  }
+
+  /**
+   * Create a quote in the Quote Created state, then read it back and prove it is what was asked for.
+   *
+   * **Turn off OneBill's DocuSign integration first.** With it on, the quote got an envelope that nothing in the response
+   * shows, and DocuSign emailed a "Voided" notice when it was discarded. With it off, neither happened.
+   *
+   * It gets a number, a first version and a PDF. The PDF names the login that made the request as the contact. Price the lines
+   * first with `OneBillReadClient.validateOrder`, which refuses a price below its floor without saving anything.
+   *
+   * **Never retry on an error without looking first.** A request that timed out may still have made the quote, and OneBill
+   * accepts the same quote twice.
+   *
+   * @throws {Error} before sending anything, for a field this method has not proven.
+   * @throws {OneBillQuoteVerificationError} if the quote was created and is not as asked. `after` holds it, with its number.
+   */
+  async createQuote(quote: NewQuote): Promise<CreateQuoteResult> {
+    const path = '/rest/OrderService/v1/order';
+    const res = await this.#http.request<Rec>('POST', path, { body: newQuoteBody(quote) });
+    if (res?.status !== 'OK' || !res.orderNumber) {
+      throw new OneBillApiError(`POST ${path} -> OneBill did not confirm the quote: ${JSON.stringify(res)?.slice(0, 300)}`, 200, path, 'POST', res);
+    }
+    const orderNumber = String(res.orderNumber);
+    const order = await this.#http.request<Order>('GET', `/rest/OrderService/v1/orders/${assertPathSegment(orderNumber, 'order number')}`);
+    const wrong = newQuoteDifferences(quote, order);
+    if (wrong.length > 0) throw new OneBillQuoteVerificationError(`${orderNumber} was created, but ${wrong.join('; ')}`, {}, order);
+    return { orderNumber, quoteVersion: order.quoteVersion, order };
   }
 
   /**
