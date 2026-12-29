@@ -528,7 +528,7 @@ export class OneBillWriteClient {
   /**
    * Create a quote in the Quote Created state, then read it back and prove it is what was asked for.
    *
-   * **This can put the quote in DocuSign.** On a live tenant that had been connected to it, the quote got an envelope, and
+   * **This can put the quote in DocuSign.** On a live tenant with that integration on, the quote got an envelope, and
    * DocuSign emailed a "Voided" notice when it was discarded. No field that prevents it is known, and the state still reads
    * Quote Created.
    *
