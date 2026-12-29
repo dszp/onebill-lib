@@ -528,9 +528,8 @@ export class OneBillWriteClient {
   /**
    * Create a quote in the Quote Created state, then read it back and prove it is what was asked for.
    *
-   * **This can put the quote in DocuSign.** On a live tenant with that integration on, the quote got an envelope, and
-   * DocuSign emailed a "Voided" notice when it was discarded. No field that prevents it is known, and the state still reads
-   * Quote Created.
+   * **Turn off OneBill's DocuSign integration first.** With it on, the quote got an envelope that nothing in the response
+   * shows, and DocuSign emailed a "Voided" notice when it was discarded. With it off, neither happened.
    *
    * It gets a number, a first version and a PDF. The PDF names the login that made the request as the contact. Price the lines
    * first with `OneBillReadClient.validateOrder`, which refuses a price below its floor without saving anything.

@@ -10,8 +10,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - **`OneBillWriteClient.createQuote`** creates a quote with its lines, terms, discounts, prices, note, expiry
-  date and custom fields, then reads it back and throws if anything is not as asked. **It can put
-  the quote in DocuSign**, if that integration is on in OneBill: try it on a test account first.
+  date and custom fields, then reads it back and throws if anything is not as asked. **Turn
+  off OneBill's DocuSign integration first**: with it on, the quote gets a DocuSign envelope.
 - **`validateOrder` prices discounts.** It sends `overridenVariableDiscount`, `discountCycle` and
   `flexibleDiscountCycle`, which it dropped before, so a discounted line was priced in full.
 

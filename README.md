@@ -319,11 +319,10 @@ the quote exists by then, and `error.after` holds it. It accepts only fields tha
 survive, and throws on any other before sending. **After any other error, look for the quote before you
 try again**: OneBill accepts the same quote twice.
 
-**Creating a quote can put it in DocuSign.** On a live tenant with the DocuSign integration on, a quote
-created this way got a DocuSign envelope, and DocuSign emailed a "Voided" notice when it was discarded.
-Quotes made in OneBill's own form at the time got none. Whether a signing request is emailed too is not
-known. No field that prevents the envelope is known, and the order's state does not show it. Try it on a
-test account first.
+**Turn off OneBill's DocuSign integration first.** With it on, a quote created this way got a DocuSign
+envelope, although quotes made in OneBill's own form with "Notify Subscriber" unticked get none. Neither
+the response nor the order's state showed it, and DocuSign emailed a "Voided" notice when the quote was
+discarded. With the integration off, neither happened. No field that prevents the envelope is known.
 
 The PDF names the login that made the request as the contact, so give that login a name and an email
 address your customers can use.
