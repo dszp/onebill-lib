@@ -528,6 +528,9 @@ export class OneBillWriteClient {
   /**
    * Create a quote in the Quote Created state, then read it back and prove it is what was asked for.
    *
+   * **This can email the customer at once.** On a live tenant connected to DocuSign, the quote went out through DocuSign, and
+   * discarding it sent a cancellation. No field that prevents it is known, and the state still reads Quote Created.
+   *
    * It gets a number, a first version and a PDF. The PDF names the login that made the request as the contact. Price the lines
    * first with `OneBillReadClient.validateOrder`, which refuses a price below its floor without saving anything.
    *
