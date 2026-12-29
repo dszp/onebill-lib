@@ -470,6 +470,22 @@ function assertNewPlan(plan: NewPricePlan, where: string): void {
  * read client remains proof you cannot write. New write capability belongs here or on a sibling —
  * never on the read client.
  */
+/** What a {@link OneBillWriteClient.setQuoteTemplate} call did. */
+export interface SetQuoteTemplateResult {
+  accountNumber: string;
+  /** The account's own template before. Empty when it had none and used OneBill's default. */
+  previous: string;
+  /** The template read back afterwards. */
+  stored: string;
+  /** False when the account already had it, in which case nothing was sent. */
+  changed: boolean;
+  /**
+   * Other fields that differ afterwards. On a first API write to an account, OneBill may set
+   * `accountOwnerId` and drop its split copy of the street line inside `address`.
+   */
+  collateral: string[];
+}
+
 export class OneBillWriteClient {
   readonly #http: OneBillHttp;
 
@@ -747,6 +763,67 @@ export class OneBillWriteClient {
     }
 
     return result;
+  }
+
+  /**
+   * Choose the template OneBill renders an account's **new** quotes with. A quote keeps the template it
+   * was created with, so existing quotes don't change.
+   *
+   * `templateName` is the display name in your own OneBill settings. Subscribers and leads share one
+   * account-number space but have separate addresses, so say which this is.
+   *
+   * Reads the record, sends it back whole with this one field changed, and reads it back. Payment
+   * details are never sent.
+   *
+   * @throws {OneBillInactiveAccountError} for a subscriber that is not Active.
+   * @throws {OneBillApiError} when OneBill refuses, for example a lead that shares its name with another.
+   */
+  async setQuoteTemplate(
+    accountNumber: string,
+    kind: 'subscriber' | 'lead',
+    templateName: string,
+  ): Promise<SetQuoteTemplateResult> {
+    if (templateName.trim() === '') throw new Error('A quote template name is required');
+    const path =
+      kind === 'lead'
+        ? `/rest/SubscriberService/v1/leads/${assertPathSegment(accountNumber, 'account number')}`
+        : this.#path(accountNumber);
+    const before = await this.#http.request<Record<string, unknown>>('GET', path);
+    const previous = String(before.quoteTemplateName ?? '');
+    const status = before.accountStatus;
+    if (kind === 'subscriber' && typeof status === 'string' && !WRITABLE_STATUSES.has(status)) {
+      throw new OneBillInactiveAccountError(
+        `Refusing to write to ${accountNumber}: its status is ${status}, not Active.`,
+        accountNumber,
+        status,
+      );
+    }
+    if (previous === templateName) {
+      return { accountNumber, previous, stored: previous, changed: false, collateral: [] };
+    }
+
+    const body: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(before)) {
+      // A lead's contacts go back with it: that is the shape verified on leads.
+      if (NOT_SETTABLE.has(k) && !(kind === 'lead' && k === 'contact')) continue;
+      body[k] = k === 'accountAttribute' && kind === 'subscriber' ? stripEmptyAttributeGroups(v) : v;
+    }
+    body.quoteTemplateName = templateName;
+    await this.#http.request('PUT', path, { body });
+
+    const after = await this.#http.request<Record<string, unknown>>('GET', path);
+    const stored = String(after.quoteTemplateName ?? '');
+    if (stored !== templateName) {
+      throw new Error(
+        `The quote template on ${accountNumber} did not take: asked for ${JSON.stringify(templateName)}, ` +
+          `read back ${JSON.stringify(stored)}`,
+      );
+    }
+    const collateral = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .filter((k) => !['quoteTemplateName', 'status', 'lastModifiedDate'].includes(k))
+      .filter((k) => normalize(before[k]) !== normalize(after[k]))
+      .sort();
+    return { accountNumber, previous, stored, changed: true, collateral };
   }
 
   /**
